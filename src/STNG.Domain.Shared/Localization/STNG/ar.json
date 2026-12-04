@@ -1,6 +1,12 @@
 {
   "culture": "ar",
   "texts": {
+    "Permission:Library": "مكتبة الأسرة",
+    "Permission:Library.Author": "تأليف دروس الأسرة",
+    "Permission:Library.Publish": "نشر دروسك في الأسرة",
+    "STNG:LessonContentRequired": "أضف محتوى الدرس قبل النشر.",
+    "STNG:LessonArchived": "تمت أرشفة هذا الدرس.",
+    "STNG:LessonRequestRequired": "معرّف الطلب مطلوب.",
     "AppName": "STNG",
     "Menu:Home": "منزل، بيت",
     "Menu:ContactUs": "اتصل بنا",

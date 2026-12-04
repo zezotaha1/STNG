@@ -1,0 +1,36 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using STNG.Lessons;
+
+namespace STNG.Controllers;
+
+[ApiController, Authorize(Policy = "ParentBearer"), Route("api/families/{familyId:guid}/lessons")]
+public class LessonAuthoringController(ILessonAuthoringAppService lessons) : STNGController
+{
+    [HttpPost]
+    public Task<LessonAuthoringDto> Create(Guid familyId, CreateLessonDto input, CancellationToken token) =>
+        lessons.CreateAsync(familyId, input, token);
+
+    [HttpGet("{lessonId:guid}")]
+    public Task<LessonAuthoringDto> Get(Guid familyId, Guid lessonId, CancellationToken token) =>
+        lessons.GetAsync(familyId, lessonId, token);
+
+    [HttpPut("{lessonId:guid}/draft")]
+    public Task<LessonAuthoringDto> SaveDraft(Guid familyId, Guid lessonId, SaveLessonDraftDto input, CancellationToken token) =>
+        lessons.SaveDraftAsync(familyId, lessonId, input, token);
+
+    [HttpPost("{lessonId:guid}/publish")]
+    public Task<PublishedLessonDto> Publish(Guid familyId, Guid lessonId, PublishLessonDto input, CancellationToken token) =>
+        lessons.PublishAsync(familyId, lessonId, input, token);
+
+    [HttpGet("{lessonId:guid}/revisions/{revisionId:guid}")]
+    public Task<PublishedLessonDto> GetRevision(Guid familyId, Guid lessonId, Guid revisionId, CancellationToken token) =>
+        lessons.GetRevisionAsync(familyId, lessonId, revisionId, token);
+
+    [HttpPost("{lessonId:guid}/archive")]
+    public Task Archive(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token) =>
+        lessons.ArchiveAsync(familyId, lessonId, input, token);
+}

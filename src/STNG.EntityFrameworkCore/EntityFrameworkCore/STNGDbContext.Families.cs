@@ -23,6 +23,8 @@ public partial class STNGDbContext
 
         foreach (var entry in ChangeTracker.Entries())
         {
+            if (entry.Entity is STNG.Lessons.LessonRevision && entry.State is EntityState.Modified or EntityState.Deleted)
+                throw new InvalidOperationException("Published lesson revisions are immutable.");
             if (entry.State == EntityState.Deleted && entry.Entity is Family or FamilyMember or OwnershipTransfer or MembershipHistoryRecord or FamilyJoinCredential or FamilyJoinRequest)
                 throw new InvalidOperationException("Family records must be retained; use the domain lifecycle.");
             if (entry.State == EntityState.Modified && entry.Entity is MembershipHistoryRecord)
@@ -125,6 +127,9 @@ public partial class STNGDbContext
                 if (ownsTransaction) await transaction!.RollbackAsync(CancellationToken.None);
                 else if (hasSavepoint) await transaction!.RollbackToSavepointAsync(savepoint, CancellationToken.None);
             }
+            if (exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } duplicate &&
+                duplicate.Entries.Any(e => e.Entity is STNG.Lessons.Lesson or STNG.Lessons.LessonRevision))
+                throw new AbpDbConcurrencyException("The lesson or publication request has changed.");
             if (hasFamilyChanges && (exception is AbpDbConcurrencyException or DbUpdateConcurrencyException ||
                 exception is SqlException { Number: 2601 or 2627 or 1205 } ||
                 exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } }))

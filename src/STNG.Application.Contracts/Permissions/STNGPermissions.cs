@@ -4,6 +4,13 @@ public static class STNGPermissions
 {
     public const string GroupName = "STNG";
 
+    public static class Library
+    {
+        public const string Default = GroupName + ".Library";
+        public const string Author = Default + ".Author";
+        public const string Publish = Default + ".Publish";
+    }
+
     public static class Files
     {
         public const string Default = GroupName + ".Files";

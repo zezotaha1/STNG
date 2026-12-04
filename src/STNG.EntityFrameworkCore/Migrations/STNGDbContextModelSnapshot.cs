@@ -228,8 +228,6 @@ namespace STNG.Migrations
 
                     b.HasIndex("FamilyId", "CreatedByParentId");
 
-                    b.HasIndex("FamilyId", "CreatedAt", "Id");
-
                     b.HasIndex("FamilyId", "Kind")
                         .IsUnique()
                         .HasDatabaseName("IX_AppFamilyJoinCredentials_ActiveKind")
@@ -239,6 +237,8 @@ namespace STNG.Migrations
 
                     b.HasIndex("Kind", "SecretHash")
                         .IsUnique();
+
+                    b.HasIndex("FamilyId", "CreatedAt", "Id");
 
                     b.ToTable("AppFamilyJoinCredentials", (string)null);
                 });
@@ -649,6 +649,128 @@ namespace STNG.Migrations
                         .IsUnique();
 
                     b.ToTable("AppFileReferences", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Lessons.Lesson", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("AuthorParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<Guid>("CreationRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<Guid?>("CurrentRevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CurrentRevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LastModificationTime");
+
+                    b.Property<Guid?>("LastModifierId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LastModifierId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorParentId");
+
+                    b.HasIndex("FamilyId", "AuthorParentId", "CreationRequestId")
+                        .IsUnique();
+
+                    b.ToTable("AppLessons", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Lessons.LessonRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PublishRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("PublishedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("PublishedByParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublishedByParentId");
+
+                    b.HasIndex("LessonId", "Number")
+                        .IsUnique();
+
+                    b.HasIndex("LessonId", "PublishedByParentId", "PublishRequestId")
+                        .IsUnique();
+
+                    b.ToTable("AppLessonRevisions", (string)null);
                 });
 
             modelBuilder.Entity("STNG.Parents.Parent", b =>
@@ -2744,6 +2866,60 @@ namespace STNG.Migrations
                         .WithMany("References")
                         .HasForeignKey("FileAssetId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Lessons.Lesson", b =>
+                {
+                    b.HasOne("STNG.Parents.Parent", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Families.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("STNG.Lessons.LessonDraft", "Draft", b1 =>
+                        {
+                            b1.Property<Guid>("LessonId")
+                                .HasColumnType("uniqueidentifier");
+
+                            b1.Property<string>("Content")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.Property<string>("Title")
+                                .IsRequired()
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.HasKey("LessonId");
+
+                            b1.ToTable("AppLessonDrafts", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("LessonId");
+                        });
+
+                    b.Navigation("Draft")
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Lessons.LessonRevision", b =>
+                {
+                    b.HasOne("STNG.Lessons.Lesson", null)
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Parents.Parent", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedByParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

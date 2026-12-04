@@ -38,6 +38,9 @@ public partial class STNGDbContext :
     public DbSet<STNG.Families.FamilyJoinRequest> FamilyJoinRequests { get; set; }
 
 
+    public DbSet<STNG.Lessons.Lesson> Lessons => Set<STNG.Lessons.Lesson>();
+    public DbSet<STNG.Lessons.LessonRevision> LessonRevisions => Set<STNG.Lessons.LessonRevision>();
+
     #region Entities from the modules
 
     /* Notice: We only implemented IIdentityProDbContext 
@@ -83,6 +86,8 @@ public partial class STNGDbContext :
         builder.ConfigureIdentity();
         builder.ConfigureOpenIddict();
         builder.ConfigureBlobStoring();
+        builder.ApplyConfiguration(new LessonConfiguration());
+        builder.ApplyConfiguration(new LessonRevisionConfiguration());
         builder.ApplyConfiguration(new ParentConfiguration());
         builder.ApplyConfiguration(new EmailVerificationOtpConfiguration());
         builder.ApplyConfiguration(new FileAssetConfiguration());

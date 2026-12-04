@@ -1,0 +1,131 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using STNG.Families;
+using STNG.Permissions;
+using Volo.Abp;
+using Volo.Abp.Authorization;
+using Volo.Abp.Authorization.Permissions;
+using Volo.Abp.Data;
+using Volo.Abp.Domain.Entities;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Uow;
+using Volo.Abp.Users;
+
+namespace STNG.Lessons;
+
+[Authorize, RemoteService(false), UnitOfWork(true)]
+public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepository<LessonRevision, Guid> revisions,
+    IRepository<Family, Guid> families, FamilyManager parents, IPermissionChecker permissions,
+    IUnitOfWorkManager units) : STNGAppService, ILessonAuthoringAppService
+{
+    private async Task<(Guid ParentId, FamilyMemberRole Role)> ActorAsync(Guid familyId, CancellationToken token)
+    {
+        var actor = await parents.GetParentByUserIdAsync(CurrentUser.GetId(), token);
+        var query = await families.WithDetailsAsync(f => f.Members);
+        var family = await AsyncExecuter.SingleOrDefaultAsync(query.Where(f => f.Id == familyId &&
+            f.Members.Any(m => m.ParentId == actor.Id && m.Status == FamilyMemberStatus.Active)), token)
+            ?? throw new BusinessException(FamilyErrorCodes.NotFound);
+        family.EnsureActive();
+        return (actor.Id, family.RequireMember(actor.Id).Role);
+    }
+
+    private async Task CheckAuthorAsync((Guid ParentId, FamilyMemberRole Role) actor, Guid? authorId, string permission)
+    {
+        if (actor.Role == FamilyMemberRole.Member &&
+            (authorId.HasValue && authorId != actor.ParentId || !await permissions.IsGrantedAsync(permission)))
+            throw new AbpAuthorizationException();
+    }
+
+    private async Task<Lesson> FindAsync(Guid familyId, Guid lessonId, CancellationToken token) =>
+        await lessons.FindAsync(x => x.Id == lessonId && x.FamilyId == familyId, cancellationToken: token)
+        ?? throw new EntityNotFoundException(typeof(Lesson), lessonId);
+
+    public virtual async Task<LessonAuthoringDto> CreateAsync(Guid familyId, CreateLessonDto input, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        await CheckAuthorAsync(actor, null, STNGPermissions.Library.Author);
+        if (input.RequestId == Guid.Empty) throw new BusinessException("STNG:LessonRequestRequired");
+        var existing = await lessons.FindAsync(x => x.FamilyId == familyId && x.AuthorParentId == actor.ParentId &&
+            x.CreationRequestId == input.RequestId, cancellationToken: token);
+        if (existing != null) return Map(existing);
+        var lesson = new Lesson(GuidGenerator.Create(), familyId, actor.ParentId, input.RequestId, input.Title);
+        await lessons.InsertAsync(lesson, autoSave: true, cancellationToken: token);
+        return Map(lesson);
+    }
+
+    public virtual async Task<LessonAuthoringDto> GetAsync(Guid familyId, Guid lessonId, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        var lesson = await FindAsync(familyId, lessonId, token);
+        await CheckAuthorAsync(actor, lesson.AuthorParentId, STNGPermissions.Library.Author);
+        return Map(lesson);
+    }
+
+    public virtual async Task<LessonAuthoringDto> SaveDraftAsync(Guid familyId, Guid lessonId, SaveLessonDraftDto input,
+        CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        var lesson = await FindAsync(familyId, lessonId, token);
+        await CheckAuthorAsync(actor, lesson.AuthorParentId, STNGPermissions.Library.Author);
+        CheckStamp(lesson, input);
+        lesson.SaveDraft(input.Title, input.Content);
+        await lessons.UpdateAsync(lesson, autoSave: true, cancellationToken: token);
+        return Map(lesson);
+    }
+
+    public virtual async Task<PublishedLessonDto> PublishAsync(Guid familyId, Guid lessonId, PublishLessonDto input,
+        CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        var lesson = await FindAsync(familyId, lessonId, token);
+        await CheckAuthorAsync(actor, lesson.AuthorParentId, STNGPermissions.Library.Publish);
+        if (input.RequestId == Guid.Empty) throw new BusinessException("STNG:LessonRequestRequired");
+        var existing = await revisions.FindAsync(r => r.LessonId == lessonId && r.PublishedByParentId == actor.ParentId &&
+            r.PublishRequestId == input.RequestId, cancellationToken: token);
+        if (existing != null) return Map(existing);
+        CheckStamp(lesson, input);
+        var revision = lesson.Publish(GuidGenerator.Create(), actor.ParentId, input.RequestId, Clock.Now);
+        await revisions.InsertAsync(revision, cancellationToken: token);
+        await lessons.UpdateAsync(lesson, cancellationToken: token);
+        await units.Current!.SaveChangesAsync(token);
+        return Map(revision);
+    }
+
+    public virtual async Task<PublishedLessonDto> GetRevisionAsync(Guid familyId, Guid lessonId, Guid revisionId, CancellationToken token)
+    {
+        await ActorAsync(familyId, token);
+        await FindAsync(familyId, lessonId, token);
+        var revision = await revisions.FindAsync(r => r.Id == revisionId && r.LessonId == lessonId, cancellationToken: token)
+            ?? throw new EntityNotFoundException(typeof(LessonRevision), revisionId);
+        return Map(revision);
+    }
+
+    public virtual async Task ArchiveAsync(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        if (actor.Role == FamilyMemberRole.Member) throw new AbpAuthorizationException();
+        var lesson = await FindAsync(familyId, lessonId, token);
+        CheckStamp(lesson, input);
+        lesson.Archive(Clock.Now);
+        await lessons.UpdateAsync(lesson, autoSave: true, cancellationToken: token);
+    }
+
+    private static void CheckStamp(Lesson lesson, LessonMutationDto input)
+    {
+        if (lesson.ConcurrencyStamp != input.ConcurrencyStamp) throw new AbpDbConcurrencyException();
+    }
+
+    private static LessonAuthoringDto Map(Lesson lesson) => new()
+    {
+        Id = lesson.Id, Title = lesson.Draft.Title, Content = lesson.Draft.Content, CurrentRevisionId = lesson.CurrentRevisionId,
+        ConcurrencyStamp = lesson.ConcurrencyStamp, IsArchived = lesson.ArchivedAt.HasValue
+    };
+
+    private static PublishedLessonDto Map(LessonRevision revision) => new()
+    {
+        Id = revision.Id, Number = revision.Number, Title = revision.Title, Content = revision.Content, PublishedAt = revision.PublishedAt
+    };
+}
