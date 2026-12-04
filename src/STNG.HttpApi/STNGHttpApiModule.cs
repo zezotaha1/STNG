@@ -1,4 +1,4 @@
-﻿using Localization.Resources.AbpUi;
+using Localization.Resources.AbpUi;
 using STNG.Localization;
 using Volo.Abp.Account;
 using Volo.Abp.SettingManagement;
@@ -28,6 +28,9 @@ public class STNGHttpApiModule : AbpModule
         ConfigureLocalization();
         Configure<AbpExceptionHttpStatusCodeOptions>(options =>
         {
+            options.Map("STNG:ChildInvalidTransition", HttpStatusCode.Conflict);
+            options.Map("STNG:ChildRequestIdRequired", HttpStatusCode.BadRequest);
+            options.Map("STNG:ChildInvalidDateOfBirth", HttpStatusCode.BadRequest);
             options.Map(FamilyErrorCodes.NotFound, HttpStatusCode.NotFound);
             options.Map(FamilyErrorCodes.MembershipNotFound, HttpStatusCode.NotFound);
             options.Map(FamilyErrorCodes.InvalidName, HttpStatusCode.BadRequest);

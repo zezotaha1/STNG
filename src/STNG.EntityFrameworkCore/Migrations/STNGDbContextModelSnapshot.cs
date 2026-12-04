@@ -99,6 +99,80 @@ namespace STNG.Migrations
                     b.ToTable("AppEmailVerificationOtps", (string)null);
                 });
 
+            modelBuilder.Entity("STNG.Children.ChildProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<Guid>("CreatedByParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CreationRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<DateOnly>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("IdentityUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LastModificationTime");
+
+                    b.Property<Guid?>("LastModifierId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LastModifierId");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByParentId");
+
+                    b.HasIndex("IdentityUserId")
+                        .IsUnique();
+
+                    b.HasIndex("FamilyId", "CreatedByParentId", "CreationRequestId")
+                        .IsUnique();
+
+                    b.ToTable("AppChildProfiles", (string)null);
+                });
+
             modelBuilder.Entity("STNG.Families.Family", b =>
                 {
                     b.Property<Guid>("Id")
@@ -228,8 +302,6 @@ namespace STNG.Migrations
 
                     b.HasIndex("FamilyId", "CreatedByParentId");
 
-                    b.HasIndex("FamilyId", "CreatedAt", "Id");
-
                     b.HasIndex("FamilyId", "Kind")
                         .IsUnique()
                         .HasDatabaseName("IX_AppFamilyJoinCredentials_ActiveKind")
@@ -239,6 +311,8 @@ namespace STNG.Migrations
 
                     b.HasIndex("Kind", "SecretHash")
                         .IsUnique();
+
+                    b.HasIndex("FamilyId", "CreatedAt", "Id");
 
                     b.ToTable("AppFamilyJoinCredentials", (string)null);
                 });
@@ -2606,6 +2680,27 @@ namespace STNG.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Children.ChildProfile", b =>
+                {
+                    b.HasOne("STNG.Parents.Parent", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Families.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Volo.Abp.Identity.IdentityUser", null)
+                        .WithOne()
+                        .HasForeignKey("STNG.Children.ChildProfile", "IdentityUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
