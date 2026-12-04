@@ -70,11 +70,23 @@ public class STNGHttpApiHostModule : AbpModule
         var hostingEnvironment = context.Services.GetHostingEnvironment();
         var configuration = context.Services.GetConfiguration();
 
+        PreConfigure<OpenIddictServerBuilder>(server =>
+        {
+            server.AllowDeviceAuthorizationFlow()
+                .SetDeviceAuthorizationEndpointUris("/connect/child/device")
+                .SetEndUserVerificationEndpointUris("/connect/child/verify");
+            server.UseAspNetCore().EnableEndUserVerificationEndpointPassthrough();
+            server.AddEventHandler<global::OpenIddict.Server.OpenIddictServerEvents.HandleDeviceAuthorizationRequestContext>(handler =>
+                handler.UseScopedHandler<STNG.Authentication.ChildDeviceGrant>().SetOrder(-10000));
+        });
         PreConfigure<OpenIddictBuilder>(builder =>
         {
             builder.AddValidation(options =>
             {
                 options.AddAudiences("STNG");
+                options.AddEventHandler<global::OpenIddict.Validation.OpenIddictValidationEvents.ValidateTokenContext>(handler =>
+                    handler.UseScopedHandler<STNG.Authentication.ChildAudienceHandler>().SetOrder(
+                        global::OpenIddict.Validation.OpenIddictValidationHandlers.Protection.ValidateAudiences.Descriptor.Order - 1));
                 options.UseLocalServer();
                 options.UseAspNetCore();
             });
@@ -112,7 +124,9 @@ public class STNGHttpApiHostModule : AbpModule
                     Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
                 }));
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
-                http.Request.Path.StartsWithSegments("/api/auth") || http.Request.Path.StartsWithSegments("/connect/token")
+                http.Request.Path.StartsWithSegments("/api/auth") ||
+                http.Request.Path.StartsWithSegments("/connect/child") ||
+                http.Request.Path.StartsWithSegments("/api/child-device-enrollment") || http.Request.Path.StartsWithSegments("/connect/token")
                     ? RateLimitPartition.GetFixedWindowLimiter(http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                         _ => new FixedWindowRateLimiterOptions
                         {

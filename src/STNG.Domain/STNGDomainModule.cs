@@ -46,6 +46,12 @@ public class STNGDomainModule : AbpModule
 
 
 
+        context.Services.AddOptions<STNG.ChildDevices.ChildDeviceOptions>()
+            .Bind(context.Services.GetConfiguration().GetSection(STNG.ChildDevices.ChildDeviceOptions.Section))
+            .Validate(options => options.PairingLifetime > TimeSpan.Zero && options.AccessTokenLifetime > TimeSpan.Zero &&
+                options.InactivityLifetime > TimeSpan.Zero && options.MaximumSessionLifetime >= options.InactivityLifetime,
+                "Child device lifetimes must be positive and inactivity cannot exceed the maximum session lifetime.")
+            .ValidateOnStart();
         context.Services.AddOptions<STNG.Authentication.EmailOtpOptions>()
             .Bind(context.Services.GetConfiguration().GetSection("EmailOtp"))
             .Validate(options => System.ComponentModel.DataAnnotations.Validator.TryValidateObject(

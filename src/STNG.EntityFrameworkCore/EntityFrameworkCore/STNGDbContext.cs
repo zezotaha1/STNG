@@ -69,6 +69,9 @@ public partial class STNGDbContext :
 
     }
 
+    public DbSet<STNG.ChildDevices.ChildPairingRequest> ChildPairingRequests => Set<STNG.ChildDevices.ChildPairingRequest>();
+    public DbSet<STNG.ChildDevices.ChildDeviceSession> ChildDeviceSessions => Set<STNG.ChildDevices.ChildDeviceSession>();
+    public DbSet<STNG.ChildDevices.ChildDevice> ChildDevices => Set<STNG.ChildDevices.ChildDevice>();
     public DbSet<STNG.Children.ChildProfile> ChildProfiles => Set<STNG.Children.ChildProfile>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -86,6 +89,9 @@ public partial class STNGDbContext :
         builder.ConfigureBlobStoring();
         builder.ApplyConfiguration(new ParentConfiguration());
         builder.ApplyConfiguration(new ChildProfileConfiguration());
+        builder.ApplyConfiguration(new ChildPairingRequestConfiguration());
+        builder.ApplyConfiguration(new ChildDeviceConfiguration());
+        builder.ApplyConfiguration(new ChildDeviceSessionConfiguration());
         builder.ApplyConfiguration(new EmailVerificationOtpConfiguration());
         builder.ApplyConfiguration(new FileAssetConfiguration());
         builder.ApplyConfiguration(new FileReferenceConfiguration());

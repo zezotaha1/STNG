@@ -129,6 +129,10 @@ public partial class STNGDbContext
                 duplicate.Entries.Any(entry => entry.Entity is STNG.Children.ChildProfile))
                 throw new AbpDbConcurrencyException("The child creation request has already been processed.");
 
+            if (exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } } pairingConflict &&
+                pairingConflict.Entries.Any(entry => entry.Entity is STNG.ChildDevices.ChildDevice or STNG.ChildDevices.ChildPairingRequest))
+                throw new AbpDbConcurrencyException("The pairing or device slot has changed.");
+
             if (hasFamilyChanges && (exception is AbpDbConcurrencyException or DbUpdateConcurrencyException ||
                 exception is SqlException { Number: 2601 or 2627 or 1205 } ||
                 exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } }))
