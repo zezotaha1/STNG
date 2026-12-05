@@ -18,7 +18,7 @@ namespace STNG.Lessons;
 
 [Authorize, RemoteService(false), UnitOfWork(true)]
 public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepository<LessonRevision, Guid> revisions,
-    IRepository<Family, Guid> families, FamilyManager parents, IPermissionChecker permissions,
+    IRepository<Family, Guid> families, IRepository<SelfStudyAccess, Guid> grants, IRepository<STNG.Children.ChildProfile, Guid> children, FamilyManager parents, IPermissionChecker permissions,
     IUnitOfWorkManager units) : STNGAppService, ILessonAuthoringAppService
 {
     private async Task<(Guid ParentId, FamilyMemberRole Role)> ActorAsync(Guid familyId, CancellationToken token)
@@ -116,6 +116,22 @@ public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepos
         return Map(revision);
     }
 
+    public virtual async Task SetSelfStudyAsync(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, bool available, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        if (actor.Role is not (FamilyMemberRole.Owner or FamilyMemberRole.Admin)) throw new AbpAuthorizationException();
+        var lesson = await FindAsync(familyId, lessonId, token);
+        if (!await children.AnyAsync(c => c.Id == childId && c.FamilyId == familyId, token) ||
+            !await revisions.AnyAsync(r => r.Id == revisionId && r.LessonId == lessonId, token))
+            throw new EntityNotFoundException();
+        var grant = await grants.FindAsync(g => g.ChildId == childId && g.RevisionId == revisionId, cancellationToken: token);
+        if (!available && grant != null) await grants.DeleteAsync(grant, cancellationToken: token);
+        if (available && grant == null)
+        {
+            if (lesson.ArchivedAt.HasValue || lesson.CurrentRevisionId != revisionId) throw new BusinessException("STNG:LessonArchived");
+            await grants.InsertAsync(new SelfStudyAccess(GuidGenerator.Create(), childId, revisionId), cancellationToken: token);
+        }
+    }
     public virtual async Task ArchiveAsync(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token)
     {
         var actor = await ActorAsync(familyId, token);

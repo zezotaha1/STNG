@@ -37,7 +37,7 @@ public class ChildAudienceHandler(IHttpContextAccessor accessor)
 }
 
 [ApiController, DisableAuditing]
-public class ChildContextController(ChildSessionManager manager, IRepository<ChildDeviceSession, Guid> sessions) : STNGController
+public class ChildContextController(ChildSessionManager manager, IRepository<ChildDeviceSession, Guid> sessions) : DeviceAuthenticatedController(manager)
 {
     [AllowAnonymous, HttpGet("~/api/child-device-enrollment/sessions/{sessionId:guid}/challenge")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -53,20 +53,31 @@ public class ChildContextController(ChildSessionManager manager, IRepository<Chi
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Me(CancellationToken token)
     {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var (child, session) = current.Value;
+        return Ok(new { deviceId = session.DeviceId, childId = child.Id, familyId = child.FamilyId, displayName = child.DisplayName });
+    }
+}
+
+public abstract class DeviceAuthenticatedController(ChildSessionManager manager) : STNGController
+{
+    protected async Task<(STNG.Children.ChildProfile Child, ChildDeviceSession Session)?> VerifyDeviceAsync(CancellationToken token)
+    {
         if (!User.HasScope(ChildDeviceGrant.Scope) ||
             !Guid.TryParse(User.GetClaim(ChildDeviceGrant.SessionClaim), out var sessionId) ||
             !Guid.TryParse(User.GetClaim(OpenIddictConstants.Claims.Subject), out var subject) ||
             User.GetAuthorizationId() is not string authorizationId ||
             !AuthenticationHeaderValue.TryParse(Request.Headers.Authorization.ToString(), out var bearer) ||
             bearer.Parameter == null)
-            return Unauthorized();
+            return null;
         try
         {
-            var current = await manager.AuthenticateProofAsync(sessionId, subject, authorizationId, "GET /api/child/me",
+            var current = await manager.AuthenticateProofAsync(sessionId, subject, authorizationId, Request.Method + " " + Request.Path.Value,
                 bearer.Parameter, Request.Headers["STNG-Device-Proof"].ToString(), token);
-            return Ok(new { deviceId = current.Session.DeviceId, childId = current.Child.Id, familyId = current.Child.FamilyId, displayName = current.Child.DisplayName });
+            return current;
         }
-        catch (BusinessException) { return Unauthorized(); }
-        catch (AbpDbConcurrencyException) { return Unauthorized(); }
+        catch (BusinessException) { return null; }
+        catch (AbpDbConcurrencyException) { return null; }
     }
 }
