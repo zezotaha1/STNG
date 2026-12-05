@@ -12,8 +12,8 @@ using Xunit;
 
 namespace STNG;
 
-[Collection("Authentication host")]
-public class AssessmentReviewTests(AuthenticationHostFixture host)
+[Collection("Assessment grading host")]
+public class AssessmentReviewTests(AssessmentGradingFixture host)
 {
     [Fact]
     public async Task Owner_correction_preserves_original_evaluation_and_requires_current_result_in_same_family()
@@ -36,11 +36,27 @@ public class AssessmentReviewTests(AuthenticationHostFixture host)
             await sp.GetRequiredService<IRepository<Lesson, Guid>>().InsertAsync(lesson);
             await sp.GetRequiredService<IRepository<LessonRevision, Guid>>().InsertAsync(revision);
             var attempt = new LessonAttempt(attemptId, family.Id, Guid.NewGuid(), revision.Id);
-            attempt.Submit(Guid.NewGuid(), revision, [new SubmittedAnswer(question.Id, null, "Two parts.")]);
-            attempt.ApplyEssayEvaluation(revision, new EssayEvaluation(Guid.NewGuid(), attempt.Id, revision.Id, question.Id,
-                50m, new System.Collections.Generic.Dictionary<string,string> { ["parts"] = "Partly correct." }));
-            await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().InsertAsync(attempt);
+            await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().InsertAsync(attempt, autoSave: true);
+            var submission = sp.GetRequiredService<AssessmentSubmissionService>();
+            var request = Guid.NewGuid();
+            await submission.SubmitAsync(family.Id, attempt.ChildId, attemptId, request, [new SubmittedAnswer(question.Id, null, "Two parts.")], default);
+            await submission.SubmitAsync(family.Id, attempt.ChildId, attemptId, request, [new SubmittedAnswer(question.Id, null, "Two parts.")], default);
         });
+        var args = new GradeEssayArgs(attemptId, question.Id);
+        async Task RunJob() => await host.InUnitAsync(sp => sp.GetRequiredService<GradeEssayJob>().ExecuteAsync(args));
+        await Assert.ThrowsAsync<TimeoutException>(RunJob);
+        await host.InUnitAsync(async sp =>
+        {
+            var attempt = await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().GetAsync(attemptId);
+            Assert.Empty(attempt.Results);
+            Assert.Null(attempt.Answers.Single().EarnedPoints);
+            var db = await sp.GetRequiredService<Volo.Abp.EntityFrameworkCore.IDbContextProvider<STNG.EntityFrameworkCore.STNGDbContext>>().GetDbContextAsync();
+            Assert.Equal(1, await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+                db.Set<Volo.Abp.BackgroundJobs.BackgroundJobRecord>().Where(j => j.JobName == "stng.assessment.grade-essay")));
+        });
+        host.Grader.Available = true;
+        await RunJob();
+        await RunJob();
         string Route(Guid id) => $"/api/families/{id}/assessment/attempts/{attemptId}";
         var correction = new GradeCorrectionDto { ExpectedResultVersion = 1, Reason = "Accepted the explanation.", AnswerPoints = new() { [question.Id] = 4m } };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
