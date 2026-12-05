@@ -29,7 +29,13 @@ public class Lesson : AuditedAggregateRoot<Guid>
     public void SaveDraft(string title, string content)
     {
         EnsureEditable();
-        Draft = new LessonDraft(title, content);
+        Draft = new LessonDraft(title, content, Draft.Quiz);
+    }
+
+    public void SaveQuiz(QuizDefinition quiz)
+    {
+        EnsureEditable();
+        Draft = new LessonDraft(Draft.Title, Draft.Content, Check.NotNull(quiz, nameof(quiz)));
     }
 
     public LessonRevision Publish(Guid revisionId, Guid parentId, Guid requestId, DateTime now)
@@ -38,7 +44,7 @@ public class Lesson : AuditedAggregateRoot<Guid>
         if (string.IsNullOrWhiteSpace(Draft.Content))
             throw new BusinessException("STNG:LessonContentRequired");
         var revision = new LessonRevision(revisionId, Id, checked(CurrentRevisionNumber + 1), Draft.Title,
-            Draft.Content, parentId, requestId, now);
+            Draft.Content, parentId, requestId, now, Draft.Quiz);
         CurrentRevisionNumber = revision.Number;
         CurrentRevisionId = revision.Id;
         return revision;
@@ -60,10 +66,12 @@ public class LessonDraft
     public string Title { get; private set; } = null!;
     public string Content { get; private set; } = "";
 
+    public QuizDefinition? Quiz { get; private set; }
     private LessonDraft() { }
-    internal LessonDraft(string title, string content = "")
+    internal LessonDraft(string title, string content = "", QuizDefinition? quiz = null)
     {
         Title = Check.NotNullOrWhiteSpace(title, nameof(title)).Trim();
         Content = Check.NotNull(content, nameof(content));
+        Quiz = quiz;
     }
 }

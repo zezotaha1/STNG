@@ -51,6 +51,7 @@ public interface ILessonAuthoringAppService : IApplicationService
     Task<LessonAuthoringDto> CreateAsync(Guid familyId, CreateLessonDto input, CancellationToken token);
     Task<LessonAuthoringDto> GetAsync(Guid familyId, Guid lessonId, CancellationToken token);
     Task<LessonAuthoringDto> SaveDraftAsync(Guid familyId, Guid lessonId, SaveLessonDraftDto input, CancellationToken token);
+    Task<LessonAuthoringDto> SaveQuizAsync(Guid familyId, Guid lessonId, SaveQuizDraftDto input, CancellationToken token);
     Task<PublishedLessonDto> PublishAsync(Guid familyId, Guid lessonId, PublishLessonDto input, CancellationToken token);
     Task<PublishedLessonDto> GetRevisionAsync(Guid familyId, Guid lessonId, Guid revisionId, CancellationToken token);
     Task ArchiveAsync(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token);

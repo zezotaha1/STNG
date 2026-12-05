@@ -22,6 +22,10 @@ public class LessonAuthoringController(ILessonAuthoringAppService lessons) : STN
     public Task<LessonAuthoringDto> SaveDraft(Guid familyId, Guid lessonId, SaveLessonDraftDto input, CancellationToken token) =>
         lessons.SaveDraftAsync(familyId, lessonId, input, token);
 
+    [HttpPut("{lessonId:guid}/draft/quiz")]
+    public Task<LessonAuthoringDto> SaveQuiz(Guid familyId, Guid lessonId, SaveQuizDraftDto input, CancellationToken token) =>
+        lessons.SaveQuizAsync(familyId, lessonId, input, token);
+
     [HttpPost("{lessonId:guid}/publish")]
     public Task<PublishedLessonDto> Publish(Guid familyId, Guid lessonId, PublishLessonDto input, CancellationToken token) =>
         lessons.PublishAsync(familyId, lessonId, input, token);

@@ -7,6 +7,7 @@ namespace STNG.Lessons;
 public class LessonRevision : CreationAuditedAggregateRoot<Guid>
 {
     public Guid LessonId { get; private set; }
+    public QuizDefinition? Quiz { get; private set; }
     public int Number { get; private set; }
     public string Title { get; private set; } = null!;
     public string Content { get; private set; } = null!;
@@ -17,12 +18,13 @@ public class LessonRevision : CreationAuditedAggregateRoot<Guid>
     private LessonRevision() { }
 
     internal LessonRevision(Guid id, Guid lessonId, int number, string title, string content,
-        Guid publishedByParentId, Guid requestId, DateTime publishedAt) : base(id)
+        Guid publishedByParentId, Guid requestId, DateTime publishedAt, QuizDefinition? quiz) : base(id)
     {
         if (id == Guid.Empty || publishedByParentId == Guid.Empty || requestId == Guid.Empty)
             throw new ArgumentException("Revision, publisher and request identities are required.");
         LessonId = lessonId;
         Number = number;
+        Quiz = quiz;
         Title = title;
         Content = content;
         PublishedByParentId = publishedByParentId;

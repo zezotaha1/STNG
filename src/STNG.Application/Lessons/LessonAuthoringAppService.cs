@@ -76,6 +76,19 @@ public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepos
         return Map(lesson);
     }
 
+    public virtual async Task<LessonAuthoringDto> SaveQuizAsync(Guid familyId, Guid lessonId, SaveQuizDraftDto input, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId, token);
+        var lesson = await FindAsync(familyId, lessonId, token);
+        await CheckAuthorAsync(actor, lesson.AuthorParentId, STNGPermissions.Library.Author);
+        CheckStamp(lesson, input);
+        var questions = input.Questions.Select(q => new QuizQuestion(q.Id, (QuestionKind)q.Type, q.Prompt, q.Points,
+            q.Options.Select(o => new QuizOption(o.Id, o.Text)).ToList(), q.CorrectOptionId, q.ModelAnswer, q.Rubric)).ToList();
+        lesson.SaveQuiz(new QuizDefinition(input.PassingPercentage ?? throw new BusinessException("STNG:InvalidQuiz"), questions));
+        await lessons.UpdateAsync(lesson, autoSave: true, cancellationToken: token);
+        return Map(lesson);
+    }
+
     public virtual async Task<PublishedLessonDto> PublishAsync(Guid familyId, Guid lessonId, PublishLessonDto input,
         CancellationToken token)
     {

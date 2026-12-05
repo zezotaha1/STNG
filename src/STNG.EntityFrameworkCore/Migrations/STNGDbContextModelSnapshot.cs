@@ -24,6 +24,125 @@ namespace STNG.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("STNG.Assessments.AttemptAnswer", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AiPercentage")
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("CriterionFeedbackJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EarnedPoints")
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("EvaluationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SelectedOptionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("WrittenAnswer")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("AttemptId", "QuestionId");
+
+                    b.ToTable("AppAttemptAnswers", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Assessments.AttemptResult", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AnswerPointsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("CorrectedByParentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CorrectionReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("Passed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("TotalPoints")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("AttemptId", "Version");
+
+                    b.ToTable("AppAttemptResults", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Assessments.LessonAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("LastModificationTime");
+
+                    b.Property<Guid?>("LastModifierId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("LastModifierId");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex("FamilyId", "ChildId", "RevisionId");
+
+                    b.ToTable("AppLessonAttempts", (string)null);
+                });
+
             modelBuilder.Entity("STNG.Authentication.EmailVerificationOtp", b =>
                 {
                     b.Property<Guid>("Id")
@@ -755,6 +874,9 @@ namespace STNG.Migrations
 
                     b.Property<Guid>("PublishedByParentId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Quiz")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -2722,6 +2844,39 @@ namespace STNG.Migrations
                     b.ToTable("AbpSettingDefinitions", (string)null);
                 });
 
+            modelBuilder.Entity("STNG.Assessments.AttemptAnswer", b =>
+                {
+                    b.HasOne("STNG.Assessments.LessonAttempt", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Assessments.AttemptResult", b =>
+                {
+                    b.HasOne("STNG.Assessments.LessonAttempt", null)
+                        .WithMany("Results")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Assessments.LessonAttempt", b =>
+                {
+                    b.HasOne("STNG.Families.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Lessons.LessonRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("STNG.Authentication.EmailVerificationOtp", b =>
                 {
                     b.HasOne("Volo.Abp.Identity.IdentityUser", null)
@@ -2890,6 +3045,9 @@ namespace STNG.Migrations
 
                             b1.Property<string>("Content")
                                 .IsRequired()
+                                .HasColumnType("nvarchar(max)");
+
+                            b1.Property<string>("Quiz")
                                 .HasColumnType("nvarchar(max)");
 
                             b1.Property<string>("Title")
@@ -3128,6 +3286,13 @@ namespace STNG.Migrations
                     b.HasOne("Volo.Abp.OpenIddict.Authorizations.OpenIddictAuthorization", null)
                         .WithMany()
                         .HasForeignKey("AuthorizationId");
+                });
+
+            modelBuilder.Entity("STNG.Assessments.LessonAttempt", b =>
+                {
+                    b.Navigation("Answers");
+
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("STNG.Families.Family", b =>
