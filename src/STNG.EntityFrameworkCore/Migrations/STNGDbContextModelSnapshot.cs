@@ -1275,6 +1275,9 @@ namespace STNG.Migrations
                     b.Property<Guid>("FamilyId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("FixedRewardMinutes")
+                        .HasColumnType("int");
+
                     b.Property<Guid?>("LessonRevisionId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1284,7 +1287,22 @@ namespace STNG.Migrations
                     b.Property<string>("PassingPercentage")
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<bool>("RequiresParentRewardApproval")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("RewardApprovedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RewardExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RewardVersion")
+                        .HasColumnType("int");
+
                     b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UsedRewardMinutes")
                         .HasColumnType("int");
 
                     b.HasKey("Id");

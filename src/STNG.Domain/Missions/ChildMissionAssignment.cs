@@ -17,6 +17,12 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
     public Guid MissionRevisionId { get; private set; }
     public MissionCondition Condition { get; private set; }
     public Guid? LessonRevisionId { get; private set; }
+    public int FixedRewardMinutes { get; private set; }
+    public bool RequiresParentRewardApproval { get; private set; }
+    public int RewardVersion { get; private set; }
+    public Guid? RewardApprovedBy { get; private set; }
+    public DateTime? RewardExpiresAt { get; private set; }
+    public int UsedRewardMinutes { get; private set; }
     public decimal? PassingPercentage { get; private set; }
     public AssignmentState State { get; private set; }
     public int CompletionVersion { get; private set; }
@@ -24,7 +30,7 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
     private ChildMissionAssignment() { }
 
     public ChildMissionAssignment(Guid id, Guid familyId, Guid childId, Guid missionRevisionId,
-        MissionCondition condition, Guid? lessonRevisionId, decimal? passingPercentage = null) : base(id)
+        MissionCondition condition, Guid? lessonRevisionId, decimal? passingPercentage = null, int fixedRewardMinutes = 0, bool requiresParentRewardApproval = false) : base(id)
     {
         if (familyId == Guid.Empty || childId == Guid.Empty || missionRevisionId == Guid.Empty ||
             !Enum.IsDefined(condition) || lessonRevisionId == Guid.Empty ||
@@ -32,6 +38,9 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
             throw new BusinessException("STNG.Missions:InvalidAssignment");
         if (passingPercentage is < 0 or > 100 || passingPercentage.HasValue != lessonRevisionId.HasValue)
             throw new BusinessException("STNG.Missions:InvalidThreshold");
+        if (fixedRewardMinutes < 0) throw new BusinessException("STNG.Missions:InvalidReward");
+        FixedRewardMinutes = fixedRewardMinutes;
+        RequiresParentRewardApproval = requiresParentRewardApproval;
         PassingPercentage = passingPercentage;
         FamilyId = familyId;
         ChildId = childId;
@@ -71,6 +80,33 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
         CompletionVersion++;
         State = AssignmentState.Completed;
         return new MissionRewardRequest(rewardId, this, requestId, attempt.Id, result.Version);
+    }
+
+    public void ProcessReward(MissionRewardRequest request, DateTime originalExpiry)
+    {
+        if (!request.IsCurrent(this) || RewardVersion == CompletionVersion) return;
+        RewardExpiresAt ??= originalExpiry;
+        RewardVersion = CompletionVersion;
+        RewardApprovedBy = null;
+    }
+
+    public bool ApproveReward(int version, Guid parent)
+    {
+        if (!RequiresParentRewardApproval || parent == Guid.Empty || State != AssignmentState.Completed ||
+            RewardVersion != version || CompletionVersion != version || version == 0) return false;
+        RewardApprovedBy ??= parent;
+        return true;
+    }
+
+    public int SpendableRewardMinutes(DateTime now) =>
+        State == AssignmentState.Completed && RewardVersion == CompletionVersion && RewardExpiresAt > now &&
+        (!RequiresParentRewardApproval || RewardApprovedBy.HasValue) ? FixedRewardMinutes - UsedRewardMinutes : 0;
+
+    public void SpendRewardMinutes(int minutes, DateTime now)
+    {
+        if (minutes <= 0 || minutes > SpendableRewardMinutes(now))
+            throw new BusinessException("STNG.Missions:InsufficientReward");
+        UsedRewardMinutes += minutes;
     }
 
     public void Reopen(int expectedCompletionVersion)

@@ -98,7 +98,34 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("rubric", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, $"/api/child/families/{second.Id}/lessons/{lessonId}/study")).StatusCode);
         var parentMissions = $"/api/families/{family.Id}/children/{child.Id}/missions";
-        var definition = new { requestId = Guid.NewGuid(), condition = 1, lessonRevisionId = revisionId, passingPercentage = 95m };
+        var schedule = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<STNG.Missions.RewardExpiryOptions>>();
+        schedule.CurrentValue.Windows.Add(new STNG.Missions.RewardEarningWindow
+        {
+            FamilyId = family.Id, Start = host.Clock.Now.AddDays(-1), End = host.Clock.Now.AddDays(1),
+            ExpiresAt = host.Clock.Now.AddDays(2)
+        });
+        var automatic = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions,
+            new { requestId = Guid.NewGuid(), condition = 0, fixedRewardMinutes = 9 }));
+        var automaticId = automatic.GetProperty("id").GetGuid();
+        var autoComplete = new { requestId = Guid.NewGuid(), expectedVersion = 0 };
+        var automaticRoute = $"/api/child/missions/{automaticId}/complete";
+        await SuccessAsync(await ChildRequest(HttpMethod.Post,automaticRoute,autoComplete));
+        await SuccessAsync(await ChildRequest(HttpMethod.Post,automaticRoute,autoComplete));
+        using var automaticDeadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        while (true)
+        {
+            var spendable = 0;
+            await host.InUnitAsync(async sp =>
+            {
+                var a = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(automaticId);
+                spendable = a.SpendableRewardMinutes(host.Clock.Now);
+            });
+            if (spendable == 9) break;
+            host.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(250,automaticDeadline.Token);
+        }
+        Assert.True(host.Services.GetRequiredService<RetryOnceRewardExpiry>().Calls >= 2);
+        var definition = new { requestId = Guid.NewGuid(), condition = 1, lessonRevisionId = revisionId, passingPercentage = 95m, fixedRewardMinutes = 12, requiresParentRewardApproval = true };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member,HttpMethod.Post,parentMissions,definition)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Post,
             $"/api/families/{second.Id}/children/{child.Id}/missions",definition)).StatusCode);
@@ -148,6 +175,32 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).EnsureSuccessStatusCode();
         await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/complete",complete));
         await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/complete",complete));
+        var approvalRoute = parentMissions + $"/{assignmentId}/reward/approve";
+        using var rewardDeadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        while (true)
+        {
+            var ready = false;
+            await host.InUnitAsync(async sp =>
+            {
+                var a = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(assignmentId);
+                ready = a.RewardVersion == 1;
+                Assert.Equal(0,a.SpendableRewardMinutes(host.Clock.Now));
+            });
+            if (ready) break;
+            host.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(250,rewardDeadline.Token);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Post,
+            $"/api/families/{second.Id}/children/{child.Id}/missions/{assignmentId}/reward/approve",new { expectedVersion = 1 })).StatusCode);
+        var approvals = await Task.WhenAll(Enumerable.Range(0,2).Select(_ =>
+            api.SendAsync(owner,HttpMethod.Post,approvalRoute,new { expectedVersion = 1 })));
+        Assert.Contains(approvals,r => r.IsSuccessStatusCode);
+        Assert.All(approvals,r => Assert.True(r.IsSuccessStatusCode));
+        await host.InUnitAsync(async sp =>
+        {
+            var a = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(assignmentId);
+            Assert.Equal(12,a.SpendableRewardMinutes(host.Clock.Now));
+        });
         await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions + $"/{assignmentId}/reopen",new { expectedVersion = 1 }));
         Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,mission + "/complete",complete)).StatusCode);
         await host.InUnitAsync(async sp =>
@@ -156,8 +209,10 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
                 .GetListAsync(r => r.AssignmentId == assignmentId);
             var request = Assert.Single(requests);
             Assert.Equal(2,request.ResultVersion);
+            await sp.GetRequiredService<STNG.Missions.ProcessMissionRewardJob>().ExecuteAsync(new STNG.Missions.ProcessMissionRewardArgs(request.Id));
             var assignment = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(assignmentId);
             Assert.False(request.IsCurrent(assignment));
+            Assert.Equal(0,assignment.SpendableRewardMinutes(host.Clock.Now));
         });
         var response = await api.SendAsync(owner, HttpMethod.Get, Route(family.Id));
         response.EnsureSuccessStatusCode();

@@ -16,7 +16,7 @@ using Volo.Abp.Users;
 
 namespace STNG.Authentication;
 
-public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage);
+public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage, int FixedRewardMinutes = 0, bool RequiresParentRewardApproval = false);
 public record MissionVersion(int ExpectedVersion);
 
 [Authorize(Policy = "ParentBearer"), ApiController, UnitOfWork(true)]
@@ -47,7 +47,8 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
         var existing = await assignments.FindAsync(a => a.ChildId == childId && a.FamilyId == familyId &&
             a.MissionRevisionId == input.RequestId,cancellationToken:token);
         if (existing != null) return existing.Condition == input.Condition && existing.LessonRevisionId == input.LessonRevisionId &&
-            existing.PassingPercentage == input.PassingPercentage ? Ok(new { existing.Id }) : Conflict();
+            existing.PassingPercentage == input.PassingPercentage && existing.FixedRewardMinutes == input.FixedRewardMinutes &&
+            existing.RequiresParentRewardApproval == input.RequiresParentRewardApproval ? Ok(new { existing.Id }) : Conflict();
         if (input.LessonRevisionId.HasValue)
         {
             var revision = await revisions.FindAsync(input.LessonRevisionId.Value,cancellationToken:token);
@@ -55,9 +56,27 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
                 l.FamilyId == familyId && l.CurrentRevisionId == revision.Id && l.ArchivedAt == null,token)) return NotFound();
         }
         var assignment = new ChildMissionAssignment(GuidGenerator.Create(),familyId,childId,input.RequestId,
-            input.Condition,input.LessonRevisionId,input.PassingPercentage);
+            input.Condition,input.LessonRevisionId,input.PassingPercentage,input.FixedRewardMinutes,input.RequiresParentRewardApproval);
         await assignments.InsertAsync(assignment,autoSave:true,cancellationToken:token);
         return Ok(new { assignment.Id });
+    }
+
+    [HttpPost("{id:guid}/reward/approve")]
+    public async Task<IActionResult> Approve(Guid familyId, Guid childId, Guid id, MissionVersion input, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        var query = (await assignments.GetQueryableAsync()).Where(a => a.Id == id && a.FamilyId == familyId && a.ChildId == childId);
+        if (!await query.AnyAsync(token)) return NotFound();
+        if (input.ExpectedVersion <= 0) return Conflict();
+        var actor = await parents.GetParentByUserIdAsync(CurrentUser.GetId(),token);
+        var current = query.Where(a => a.RequiresParentRewardApproval && a.State == AssignmentState.Completed &&
+            a.CompletionVersion == input.ExpectedVersion && a.RewardVersion == input.ExpectedVersion);
+        var stamp = Guid.NewGuid().ToString("N");
+        var changed = await current.Where(a => a.RewardApprovedBy == null).ExecuteUpdateAsync(setters => setters
+            .SetProperty(a => a.RewardApprovedBy,actor.Id).SetProperty(a => a.ConcurrencyStamp,stamp),token);
+        if (changed == 0 && !await current.AnyAsync(a => a.RewardApprovedBy != null,token)) return Conflict();
+        return Ok(new { id, rewardVersion = input.ExpectedVersion });
     }
 
     [HttpPost("{id:guid}/reopen")]

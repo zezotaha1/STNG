@@ -22,8 +22,22 @@ public sealed class AssessmentGradingFixture : AuthenticationHostFixture
         {
             services.Configure<AbpBackgroundJobOptions>(o => o.IsJobExecutionEnabled = true);
             services.Configure<AbpBackgroundJobWorkerOptions>(o => { o.JobPollPeriod = 250; o.DefaultFirstWaitDuration = 1; });
+
+            services.AddSingleton<RetryOnceRewardExpiry>();
+            services.AddSingleton<STNG.Missions.IFamilyRewardExpiry>(sp => sp.GetRequiredService<RetryOnceRewardExpiry>());
             services.AddSingleton<IEssayGrader>(Grader);
         });
+    }
+}
+
+public sealed class RetryOnceRewardExpiry(STNG.Missions.FamilyRewardExpiry schedule) : STNG.Missions.IFamilyRewardExpiry
+{
+    private int calls;
+    public int Calls => Volatile.Read(ref calls);
+    public Task<DateTime> OriginalExpiryAsync(Guid familyId, DateTime earnedAt)
+    {
+        if (Interlocked.Increment(ref calls) == 1) throw new TimeoutException("Synthetic reward schedule outage.");
+        return schedule.OriginalExpiryAsync(familyId,earnedAt);
     }
 }
 
