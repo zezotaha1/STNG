@@ -103,9 +103,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var childResult = $"/api/child/attempts/{attemptId}";
         await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
         await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
-        var args = new GradeEssayArgs(attemptId, question.Id);
-        async Task RunJob() => await host.InUnitAsync(sp => sp.GetRequiredService<GradeEssayJob>().ExecuteAsync(args));
-        await Assert.ThrowsAsync<TimeoutException>(RunJob);
+        await host.Grader.FirstFailure.Task.WaitAsync(TimeSpan.FromSeconds(45));
         await host.InUnitAsync(async sp =>
         {
             var attempt = await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().GetAsync(attemptId);
@@ -116,8 +114,19 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
                 db.Set<Volo.Abp.BackgroundJobs.BackgroundJobRecord>().Where(j => j.JobName == "stng.assessment.grade-essay")));
         });
         host.Grader.Available = true;
-        await RunJob();
-        await RunJob();
+        using var retryDeadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        while (true)
+        {
+            host.Clock.Advance(TimeSpan.FromSeconds(1));
+            var completed = false;
+            await host.InUnitAsync(async sp =>
+            {
+                var attempt = await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().GetAsync(attemptId);
+                completed = attempt.Results.Count == 1;
+            });
+            if (completed) break;
+            await Task.Delay(250, retryDeadline.Token);
+        }
         var graded = await SuccessAsync(await ChildRequest(HttpMethod.Get, childResult));
         Assert.False(graded.GetProperty("result").GetProperty("passed").GetBoolean());
         string Route(Guid id) => $"/api/families/{id}/assessment/attempts/{attemptId}";
