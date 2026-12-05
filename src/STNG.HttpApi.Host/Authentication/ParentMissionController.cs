@@ -1,0 +1,75 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using STNG.Children;
+using STNG.Families;
+using STNG.Lessons;
+using STNG.Missions;
+using Volo.Abp.AspNetCore.Mvc;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Uow;
+using Volo.Abp.Users;
+
+namespace STNG.Authentication;
+
+public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage);
+public record MissionVersion(int ExpectedVersion);
+
+[Authorize(Policy = "ParentBearer"), ApiController, UnitOfWork(true)]
+[Route("api/families/{familyId:guid}/children/{childId:guid}/missions")]
+public class ParentMissionController(FamilyManager parents, IRepository<Family, Guid> families,
+    IRepository<ChildProfile, Guid> children, IRepository<LessonRevision, Guid> revisions, IRepository<Lesson, Guid> lessons,
+    IRepository<ChildMissionAssignment, Guid> assignments) : AbpControllerBase
+{
+    private async Task<IActionResult?> Check(Guid familyId, Guid childId, CancellationToken token)
+    {
+        var parent = await parents.GetParentByUserIdAsync(CurrentUser.GetId(),token);
+        var query = await families.WithDetailsAsync(f => f.Members);
+        var family = await query.SingleOrDefaultAsync(f => f.Id == familyId &&
+            f.Members.Any(m => m.ParentId == parent.Id && m.Status == FamilyMemberStatus.Active),token);
+        if (family == null) return NotFound();
+        family.EnsureActive();
+        if (family.RequireMember(parent.Id).Role == FamilyMemberRole.Member) return Forbid();
+        if (!await children.AnyAsync(c => c.Id == childId && c.FamilyId == familyId && c.Status == ChildStatus.Active,token)) return NotFound();
+        return null;
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(Guid familyId, Guid childId, AssignMission input, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        if (input.RequestId == Guid.Empty) return BadRequest();
+        var existing = await assignments.FindAsync(a => a.ChildId == childId && a.FamilyId == familyId &&
+            a.MissionRevisionId == input.RequestId,cancellationToken:token);
+        if (existing != null) return existing.Condition == input.Condition && existing.LessonRevisionId == input.LessonRevisionId &&
+            existing.PassingPercentage == input.PassingPercentage ? Ok(new { existing.Id }) : Conflict();
+        if (input.LessonRevisionId.HasValue)
+        {
+            var revision = await revisions.FindAsync(input.LessonRevisionId.Value,cancellationToken:token);
+            if (revision?.Quiz == null || !await lessons.AnyAsync(l => l.Id == revision.LessonId &&
+                l.FamilyId == familyId && l.CurrentRevisionId == revision.Id && l.ArchivedAt == null,token)) return NotFound();
+        }
+        var assignment = new ChildMissionAssignment(GuidGenerator.Create(),familyId,childId,input.RequestId,
+            input.Condition,input.LessonRevisionId,input.PassingPercentage);
+        await assignments.InsertAsync(assignment,autoSave:true,cancellationToken:token);
+        return Ok(new { assignment.Id });
+    }
+
+    [HttpPost("{id:guid}/reopen")]
+    public async Task<IActionResult> Reopen(Guid familyId, Guid childId, Guid id, MissionVersion input, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        var assignment = await assignments.FindAsync(a => a.Id == id && a.FamilyId == familyId && a.ChildId == childId,cancellationToken:token);
+        if (assignment == null) return NotFound();
+        if (assignment.State != AssignmentState.Completed || assignment.CompletionVersion != input.ExpectedVersion) return Conflict();
+        assignment.Reopen(input.ExpectedVersion);
+        await assignments.UpdateAsync(assignment,autoSave:true,cancellationToken:token);
+        return Ok(new { assignment.Id, assignment.CompletionVersion });
+    }
+}

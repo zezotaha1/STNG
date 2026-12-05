@@ -1,0 +1,88 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using OpenIddict.Validation.AspNetCore;
+using STNG.Assessments;
+using STNG.ChildDevices;
+using STNG.Lessons;
+using STNG.Missions;
+using Volo.Abp;
+using Volo.Abp.Auditing;
+using Volo.Abp.Domain.Repositories;
+using Volo.Abp.Uow;
+
+namespace STNG.Authentication;
+
+public record CompleteMission(Guid RequestId, int ExpectedVersion, Guid? AttemptId);
+
+[ApiController, DisableAuditing, UnitOfWork(true), ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+[Authorize(AuthenticationSchemes=OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
+[Route("api/child/missions")]
+public class ChildMissionController(ChildSessionManager manager, IRepository<ChildMissionAssignment, Guid> assignments,
+    IRepository<MissionRewardRequest, Guid> requests, IRepository<LessonRevision, Guid> revisions,
+    IRepository<Lesson, Guid> lessons, IRepository<LessonAttempt, Guid> attempts) : DeviceAuthenticatedController(manager)
+{
+    private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
+        await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
+
+    [ChildDeviceAccess, HttpGet]
+    public async Task<IActionResult> List([FromQuery] Volo.Abp.Application.Dtos.PagedResultRequestDto page, CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        var query = await assignments.GetQueryableAsync();
+        return Ok(await query.Where(a => a.ChildId == child.Id && a.FamilyId == child.FamilyId).OrderBy(a => a.Id)
+            .Skip(page.SkipCount).Take(page.MaxResultCount).Select(a => new { a.Id,a.Condition,a.LessonRevisionId,
+                a.PassingPercentage,a.State,a.CompletionVersion }).ToListAsync(token));
+    }
+
+    [ChildDeviceAccess, HttpPost("{id:guid}/attempts")]
+    public async Task<IActionResult> Begin(Guid id,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        var assignment = await Find(id,child.Id,child.FamilyId,token);
+        if (assignment == null) return NotFound();
+        if (assignment.LessonRevisionId == null || assignment.State == AssignmentState.Completed) return Conflict();
+        var revision = await revisions.GetAsync(assignment.LessonRevisionId.Value,cancellationToken:token);
+        if (!await lessons.AnyAsync(l => l.Id == revision.LessonId && l.FamilyId == child.FamilyId && l.ArchivedAt == null,token)) return NotFound();
+        var attempt = LessonAttempt.ForAssignment(GuidGenerator.Create(),assignment);
+        await attempts.InsertAsync(attempt,autoSave:true,cancellationToken:token);
+        return Ok(new { attempt.Id, attempt.RevisionId, questions = revision.Quiz!.Questions.Select(q => new { q.Id,q.Kind,q.Prompt,q.Options,q.Points }) });
+    }
+
+    [ChildDeviceAccess, HttpPost("{id:guid}/complete")]
+    public async Task<IActionResult> Complete(Guid id,CompleteMission input,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        var assignment = await Find(id,child.Id,child.FamilyId,token);
+        if (assignment == null) return NotFound();
+        var prior = await requests.FindAsync(r => r.AssignmentId == id && r.RequestId == input.RequestId,cancellationToken:token);
+        if (prior != null) return prior.IsCurrent(assignment) && prior.AttemptId == input.AttemptId &&
+            input.ExpectedVersion == prior.CompletionVersion - 1 ? Ok(new { prior.CompletionVersion }) : Conflict();
+        LessonAttempt? attempt = null;
+        LessonRevision? revision = null;
+        if (input.AttemptId.HasValue)
+        {
+            attempt = await attempts.FindAsync(a => a.Id == input.AttemptId && a.AssignmentId == id &&
+                a.ChildId == child.Id && a.FamilyId == child.FamilyId,cancellationToken:token);
+            if (attempt == null) return NotFound();
+            revision = await revisions.GetAsync(attempt.RevisionId,cancellationToken:token);
+            if (!await lessons.AnyAsync(l => l.Id == revision.LessonId && l.FamilyId == child.FamilyId && l.ArchivedAt == null,token)) return NotFound();
+        }
+        MissionRewardRequest reward;
+        try { reward = assignment.Complete(GuidGenerator.Create(),input.RequestId,input.ExpectedVersion,attempt,revision); }
+        catch (BusinessException ex) when (ex.Code?.StartsWith("STNG.Missions:",StringComparison.Ordinal) == true) { return Conflict(); }
+        await requests.InsertAsync(reward,cancellationToken:token);
+        await assignments.UpdateAsync(assignment,autoSave:true,cancellationToken:token);
+        return Ok(new { reward.CompletionVersion });
+    }
+}

@@ -97,12 +97,24 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("modelAnswer", out _));
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("rubric", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, $"/api/child/families/{second.Id}/lessons/{lessonId}/study")).StatusCode);
-        var started = await SuccessAsync(await ChildRequest(HttpMethod.Post, study + "/attempts"));
+        var parentMissions = $"/api/families/{family.Id}/children/{child.Id}/missions";
+        var definition = new { requestId = Guid.NewGuid(), condition = 1, lessonRevisionId = revisionId, passingPercentage = 95m };
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member,HttpMethod.Post,parentMissions,definition)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Post,
+            $"/api/families/{second.Id}/children/{child.Id}/missions",definition)).StatusCode);
+        var created = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions,definition));
+        var assignmentId = created.GetProperty("id").GetGuid();
+        var duplicate = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions,definition));
+        Assert.Equal(assignmentId,duplicate.GetProperty("id").GetGuid());
+        var mission = $"/api/child/missions/{assignmentId}";
+        var started = await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/attempts"));
         var attemptId = started.GetProperty("id").GetGuid();
         var submission = new { requestId = Guid.NewGuid(), answers = new[] { new SubmittedAnswer(question.Id, null, "Two parts.") } };
         var childResult = $"/api/child/attempts/{attemptId}";
         await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
         await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
+        var complete = new { requestId = Guid.NewGuid(), expectedVersion = 0, attemptId };
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,mission + "/complete",complete)).StatusCode);
         await host.Grader.FirstFailure.Task.WaitAsync(TimeSpan.FromSeconds(45));
         await host.InUnitAsync(async sp =>
         {
@@ -134,6 +146,19 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(member, HttpMethod.Get, Route(second.Id))).StatusCode);
         (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).EnsureSuccessStatusCode();
+        await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/complete",complete));
+        await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/complete",complete));
+        await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions + $"/{assignmentId}/reopen",new { expectedVersion = 1 }));
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,mission + "/complete",complete)).StatusCode);
+        await host.InUnitAsync(async sp =>
+        {
+            var requests = await sp.GetRequiredService<IRepository<STNG.Missions.MissionRewardRequest,Guid>>()
+                .GetListAsync(r => r.AssignmentId == assignmentId);
+            var request = Assert.Single(requests);
+            Assert.Equal(2,request.ResultVersion);
+            var assignment = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(assignmentId);
+            Assert.False(request.IsCurrent(assignment));
+        });
         var response = await api.SendAsync(owner, HttpMethod.Get, Route(family.Id));
         response.EnsureSuccessStatusCode();
         var reviewed = (await response.Content.ReadFromJsonAsync<AssessmentReview>())!;

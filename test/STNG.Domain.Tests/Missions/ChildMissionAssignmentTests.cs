@@ -30,6 +30,28 @@ public class ChildMissionAssignmentTests
         Assert.Equal(AssignmentState.Available, quiz.State);
     }
 
+    [Fact]
+    public void A_passing_assessment_must_also_meet_the_assignments_threshold()
+    {
+        var parent = Guid.NewGuid();
+        var family = Guid.NewGuid();
+        var lesson = new STNG.Lessons.Lesson(Guid.NewGuid(),family,parent,Guid.NewGuid(),"Fractions");
+        lesson.SaveDraft("Fractions","Parts of a whole");
+        var question = new STNG.Lessons.QuizQuestion(Guid.NewGuid(), STNG.Lessons.QuestionKind.Essay,
+            "Explain halves.",4m,[],null,"Two equal parts.",new System.Collections.Generic.Dictionary<string,string> { ["parts"] = "Equal parts." });
+        lesson.SaveQuiz(new STNG.Lessons.QuizDefinition(75m,[question]));
+        var revision = lesson.Publish(Guid.NewGuid(),parent,Guid.NewGuid(),DateTime.UtcNow);
+        var assignment = new ChildMissionAssignment(Guid.NewGuid(),family,Guid.NewGuid(),Guid.NewGuid(),
+            MissionCondition.PassingAssessment,revision.Id,95m);
+        var attempt = STNG.Assessments.LessonAttempt.ForAssignment(Guid.NewGuid(),assignment);
+        attempt.Submit(Guid.NewGuid(),revision,[new STNG.Assessments.SubmittedAnswer(question.Id,null,"Two parts")]);
+        attempt.ApplyEssayEvaluation(revision,new STNG.Assessments.EssayEvaluation(Guid.NewGuid(),attempt.Id,revision.Id,
+            question.Id,75m,new System.Collections.Generic.Dictionary<string,string> { ["parts"] = "Partial" }));
+        Assert.True(Assert.Single(attempt.Results).Passed);
+        Assert.Throws<BusinessException>(() => assignment.Complete(Guid.NewGuid(),Guid.NewGuid(),0,attempt,revision));
+        Assert.Equal(AssignmentState.Available,assignment.State);
+    }
+
     private static ChildMissionAssignment Create(MissionCondition condition, Guid? revision) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), condition, revision);
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), condition, revision, revision.HasValue ? 75m : null);
 }

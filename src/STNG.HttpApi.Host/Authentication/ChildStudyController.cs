@@ -26,7 +26,8 @@ public class ChildQuizSubmission
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)]
 public class ChildStudyController(ChildSessionManager manager, IRepository<SelfStudyAccess, Guid> access,
     IRepository<Lesson, Guid> lessons, IRepository<LessonRevision, Guid> revisions,
-    IRepository<LessonAttempt, Guid> attempts, AssessmentSubmissionService submissions) : DeviceAuthenticatedController(manager)
+    IRepository<LessonAttempt, Guid> attempts, AssessmentSubmissionService submissions,
+    IRepository<STNG.Missions.ChildMissionAssignment, Guid> assignments) : DeviceAuthenticatedController(manager)
 {
     [ChildDeviceAccess, HttpGet("~/api/child/families/{familyId:guid}/lessons")]
     public async Task<IActionResult> Catalog(Guid familyId, [FromQuery] Volo.Abp.Application.Dtos.PagedResultRequestDto page, CancellationToken token)
@@ -80,7 +81,13 @@ public class ChildStudyController(ChildSessionManager manager, IRepository<SelfS
         if (current == null) return Unauthorized();
         var child = current.Value.Child;
         var attempt = await attempts.FindAsync(a => a.Id == attemptId && a.ChildId == child.Id && a.FamilyId == child.FamilyId, cancellationToken: token);
-        if (attempt == null || !await access.AnyAsync(a => a.ChildId == child.Id && a.RevisionId == attempt.RevisionId, token)) return NotFound();
+        if (attempt == null) return NotFound();
+        var permitted = attempt.AssignmentId.HasValue
+            ? await assignments.AnyAsync(a => a.Id == attempt.AssignmentId && a.ChildId == child.Id && a.FamilyId == child.FamilyId &&
+                a.LessonRevisionId == attempt.RevisionId && a.CompletionVersion == attempt.AssignmentVersion &&
+                a.State != STNG.Missions.AssignmentState.Completed,token)
+            : await access.AnyAsync(a => a.ChildId == child.Id && a.RevisionId == attempt.RevisionId,token);
+        if (!permitted) return NotFound();
         var rev = await revisions.GetAsync(attempt.RevisionId, cancellationToken: token);
         if (!await lessons.AnyAsync(l => l.Id == rev.LessonId && l.FamilyId == child.FamilyId && l.ArchivedAt == null, token)) return NotFound();
         return Ok(ResultOf(await submissions.SubmitAsync(child.FamilyId, child.Id, attemptId, input.RequestId, input.Answers, token)));

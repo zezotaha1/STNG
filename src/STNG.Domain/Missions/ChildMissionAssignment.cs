@@ -1,4 +1,7 @@
 using System;
+using System.Linq;
+using STNG.Assessments;
+using STNG.Lessons;
 using Volo.Abp;
 using Volo.Abp.Domain.Entities.Auditing;
 
@@ -14,18 +17,22 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
     public Guid MissionRevisionId { get; private set; }
     public MissionCondition Condition { get; private set; }
     public Guid? LessonRevisionId { get; private set; }
+    public decimal? PassingPercentage { get; private set; }
     public AssignmentState State { get; private set; }
     public int CompletionVersion { get; private set; }
 
     private ChildMissionAssignment() { }
 
     public ChildMissionAssignment(Guid id, Guid familyId, Guid childId, Guid missionRevisionId,
-        MissionCondition condition, Guid? lessonRevisionId) : base(id)
+        MissionCondition condition, Guid? lessonRevisionId, decimal? passingPercentage = null) : base(id)
     {
         if (familyId == Guid.Empty || childId == Guid.Empty || missionRevisionId == Guid.Empty ||
             !Enum.IsDefined(condition) || lessonRevisionId == Guid.Empty ||
             (condition == MissionCondition.PassingAssessment) != lessonRevisionId.HasValue)
             throw new BusinessException("STNG.Missions:InvalidAssignment");
+        if (passingPercentage is < 0 or > 100 || passingPercentage.HasValue != lessonRevisionId.HasValue)
+            throw new BusinessException("STNG.Missions:InvalidThreshold");
+        PassingPercentage = passingPercentage;
         FamilyId = familyId;
         ChildId = childId;
         MissionRevisionId = missionRevisionId;
@@ -42,6 +49,28 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
             throw new BusinessException("STNG.Missions:AlreadyCompleted");
         CompletionVersion++;
         State = AssignmentState.Completed;
+    }
+
+    public MissionRewardRequest Complete(Guid rewardId, Guid requestId, int expectedVersion,
+        LessonAttempt? attempt, LessonRevision? revision)
+    {
+        if (requestId == Guid.Empty) throw new BusinessException("STNG.Missions:RequestRequired");
+        if (Condition == MissionCondition.ChildDeclaration)
+        {
+            if (attempt != null) throw new BusinessException("STNG.Missions:InvalidAttempt");
+            DeclareDone(expectedVersion);
+            return new MissionRewardRequest(rewardId, this, requestId, null, null);
+        }
+        EnsureVersion(expectedVersion);
+        var result = attempt?.Results.MaxBy(r => r.Version);
+        if (State == AssignmentState.Completed || attempt == null || attempt.AssignmentId != Id ||
+            attempt.AssignmentVersion != expectedVersion || attempt.ChildId != ChildId || attempt.FamilyId != FamilyId ||
+            attempt.RevisionId != LessonRevisionId || revision?.Id != LessonRevisionId || revision?.Quiz == null ||
+            result?.Passed != true || result.TotalPoints * 100m < revision.Quiz.Questions.Sum(q => q.Points) * PassingPercentage)
+            throw new BusinessException("STNG.Missions:PassingResultRequired");
+        CompletionVersion++;
+        State = AssignmentState.Completed;
+        return new MissionRewardRequest(rewardId, this, requestId, attempt.Id, result.Version);
     }
 
     public void Reopen(int expectedCompletionVersion)
