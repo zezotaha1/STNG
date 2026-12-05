@@ -31,6 +31,9 @@ public class STNGHttpApiModule : AbpModule
             options.Map("STNG:LessonContentRequired", HttpStatusCode.UnprocessableEntity);
             options.Map("STNG:LessonArchived", HttpStatusCode.Conflict);
             options.Map("STNG:LessonRequestRequired", HttpStatusCode.BadRequest);
+            options.Map("STNG:ChildInvalidTransition", HttpStatusCode.Conflict);
+            options.Map("STNG:ChildRequestIdRequired", HttpStatusCode.BadRequest);
+            options.Map("STNG:ChildInvalidDateOfBirth", HttpStatusCode.BadRequest);
             options.Map(FamilyErrorCodes.NotFound, HttpStatusCode.NotFound);
             options.Map(FamilyErrorCodes.MembershipNotFound, HttpStatusCode.NotFound);
             options.Map(FamilyErrorCodes.InvalidName, HttpStatusCode.BadRequest);
