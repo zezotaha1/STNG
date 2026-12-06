@@ -19,3 +19,15 @@ See [study and assessment](child-self-study.md), [rewards](mission-rewards.md) a
 The HTTP test publishes an essay quiz, pairs two synthetic devices, submits the assigned attempt, waits for the mock grader to recover, and applies an authorized correction. Repeating completion and approval increases the child wallet from 22 to 34 minutes exactly once. Cross-family reads return 404 and unauthorized member corrections return 403. Two simultaneous signed permit requests produce one success and one 409. Only the winning device owns that permit. The same test checks late corrections against original lot expiry using a controlled clock.
 
 Run the gate locally with `dotnet test test/STNG.HttpApi.Host.Tests --filter FullyQualifiedName~AssessmentReviewTests`. The fixture creates a uniquely named SQL Server LocalDB database. This exercises the backend HTTP pipeline with simulated clients. Flutter screens, hardware key storage, offline delivery and device enforcement require device testing.
+
+## Offline delivery and physical-device acceptance
+
+Persist the original pairing, permit ID, reportId and exact usedMinutes before sending. Resume on startup, reconnect or the next suitable online request. Retire the queued report only after recording HTTP 202 with its matching reportId. Retry transient failures using the same report and fresh device proof. Preserve conflicts and permanently revoked-pairing failures as blocked, unacknowledged items and stop automatic retries. The [usage implementation notes](usage-permits.md#approved-offline-delivery-contract) cover credential recovery and ambiguous receipts. Display receipt, provisional settlement and confirmed usage separately. The permit ends at its issued deadline even offline.
+
+Physical Flutter checks pending:
+
+- Disconnect during a permit, finish usage, kill the app and restart offline. Check that the original report survives and the permit expires on time.
+- Reconnect and drop the response after server receipt. Restart and resend. Check the identical ID and amount, one matching receipt, and retirement only after the receipt is stored locally.
+- Withhold the report past permit expiry. Check that its reserved time cannot be spent again. Check late verified correction against the original lot expiry.
+- Move the device clock forward and backward offline. Check that restart or resend cannot extend the permit or change the saved report.
+- Revoke the pairing while the device is offline, then reconnect. Check that credential recovery terminates, the original item remains blocked, and a later pairing cannot deliver it.

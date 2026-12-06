@@ -313,8 +313,16 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var permitId = permit.GetProperty("id").GetGuid();
         var reportRoute = $"/api/child/usage/permits/{permitId}/reports";
         var reportBody = new { reportId,usedMinutes = 1,childId = Guid.NewGuid(),deviceId = Guid.NewGuid() };
-        Assert.Equal(HttpStatusCode.Accepted,(await ChildRequest(HttpMethod.Post,reportRoute,reportBody)).StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted,(await ChildRequest(HttpMethod.Post,reportRoute,reportBody)).StatusCode);
+        async Task AssertReceipt()
+        {
+            using var receipt = await ChildRequest(HttpMethod.Post,reportRoute,reportBody);
+            Assert.Equal(HttpStatusCode.Accepted,receipt.StatusCode);
+            Assert.Equal(reportId,(await receipt.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reportId").GetGuid());
+        }
+        await AssertReceipt();
+        await AssertReceipt(); // Recover a receipt lost after the first transaction committed.
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,reportRoute,
+            new { reportId = Guid.NewGuid(),usedMinutes = 1 })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,reportRoute,new { reportId,usedMinutes = 2 })).StatusCode);
         Guid otherPermitId = default;
         Guid originalDevice = default;
@@ -342,6 +350,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.True(await Settle(record.DeviceId,1));
             Assert.False(await Settle(record.DeviceId,2));
         });
+        await AssertReceipt(); // A delayed retry after verified settlement must still return the same receipt.
         Assert.Equal(26,await Balance());
         var response = await api.SendAsync(owner, HttpMethod.Get, Route(family.Id));
         response.EnsureSuccessStatusCode();
