@@ -263,6 +263,59 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.False(request.IsCurrent(assignment));
             Assert.Equal(0,assignment.SpendableRewardMinutes(host.Clock.Now));
         });
+        schedule.CurrentValue.Policies.Add(new STNG.Wallet.FamilyTimePolicy
+        {
+            FamilyId = family.Id, EffectiveFrom = host.Clock.Now.Date.AddDays(-1), TimeZoneId = "UTC",
+            DailyBaseMinutes = 10, RewardRolloverDays = 1
+        });
+        schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
+        {
+            ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now.AddMinutes(-1),
+            End = host.Clock.Now.AddMinutes(3), MaximumPermitMinutes = 8
+        });
+        var permitRequest = new { requestId = Guid.NewGuid(), minutes = 12 };
+        var permit = await SuccessAsync(await ChildRequest(HttpMethod.Post,"/api/child/usage/permits",permitRequest));
+        var copy = await SuccessAsync(await ChildRequest(HttpMethod.Post,"/api/child/usage/permits",permitRequest));
+        Assert.Equal(permit.GetProperty("id").GetGuid(),copy.GetProperty("id").GetGuid());
+        Assert.Equal(TimeSpan.FromMinutes(3),permit.GetProperty("endsAt").GetDateTime() - permit.GetProperty("startedAt").GetDateTime());
+        Assert.Equal(29,await Balance());
+        Assert.Equal(HttpStatusCode.Conflict,(await api.SendAsync(owner,HttpMethod.Post,wallet + "/adjustments",
+            new { requestId = Guid.NewGuid(), minutes = -30, reason = "Reserved funds excluded" })).StatusCode);
+        host.Clock.Advance(TimeSpan.FromMinutes(3));
+        schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
+        {
+            ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now, End = host.Clock.Now.AddHours(1), MaximumPermitMinutes = 5
+        });
+        var devicesReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entrants = 0;
+        async Task<bool> IssueFromDevice(Guid device)
+        {
+            bool issued = false;
+            await host.InUnitAsync(async sp =>
+            {
+                if (System.Threading.Interlocked.Increment(ref entrants) == 2) devicesReady.SetResult();
+                await devicesReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                issued = await sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>().IssueAsync(family.Id,child.Id,
+                    device,Guid.NewGuid(),20,default) != null;
+            });
+            return issued;
+        }
+        var claims = await Task.WhenAll(IssueFromDevice(Guid.NewGuid()),IssueFromDevice(Guid.NewGuid()));
+        Assert.Single(claims, granted => granted);
+        Assert.Equal(24,await Balance());
+        await host.InUnitAsync(async sp =>
+        {
+            var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
+            var record = await sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>().GetAsync(permit.GetProperty("id").GetGuid());
+            var report = Guid.NewGuid();
+            Task<bool> Settle(Guid device,int used) => store.SettleVerifiedAsync(family.Id,child.Id,device,record.Id,report,used,default);
+            Assert.False(await Settle(Guid.NewGuid(),1));
+            Assert.False(await Settle(record.DeviceId,4));
+            Assert.True(await Settle(record.DeviceId,1));
+            Assert.True(await Settle(record.DeviceId,1));
+            Assert.False(await Settle(record.DeviceId,2));
+        });
+        Assert.Equal(26,await Balance());
         var response = await api.SendAsync(owner, HttpMethod.Get, Route(family.Id));
         response.EnsureSuccessStatusCode();
         var reviewed = (await response.Content.ReadFromJsonAsync<AssessmentReview>())!;
@@ -276,6 +329,19 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.Equal(correction.Reason, changed.Reason);
         });
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
+        var midnight = host.Clock.Now.Date.AddDays(2);
+        host.Clock.Advance(midnight.AddMinutes(-2) - host.Clock.Now);
+        schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
+        {
+            FamilyId = family.Id, ChildId = child.Id, Start = host.Clock.Now, End = midnight.AddHours(1), MaximumPermitMinutes = 10
+        });
+        await host.InUnitAsync(async sp =>
+        {
+            var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
+            var capped = await store.IssueAsync(family.Id,child.Id,Guid.NewGuid(),Guid.NewGuid(),10,default);
+            Assert.NotNull(capped);
+            Assert.Equal(midnight,capped.EndsAt);
+        });
     }
     private async Task<HttpResponseMessage> FormAsync(string path, Dictionary<string, string> values, string? bearer = null)
     {

@@ -102,6 +102,13 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
         State == AssignmentState.Completed && RewardVersion == CompletionVersion && RewardExpiresAt > now &&
         (!RequiresParentRewardApproval || RewardApprovedBy.HasValue) ? FixedRewardMinutes - UsedRewardMinutes : 0;
 
+    public void SettleReservedReward(int minutes)
+    {
+        if (minutes <= 0 || minutes > FixedRewardMinutes - UsedRewardMinutes)
+            throw new BusinessException("STNG.Missions:InvalidReservedReward");
+        UsedRewardMinutes += minutes;
+    }
+
     public void SpendRewardMinutes(int minutes, DateTime now)
     {
         if (minutes <= 0 || minutes > SpendableRewardMinutes(now))
