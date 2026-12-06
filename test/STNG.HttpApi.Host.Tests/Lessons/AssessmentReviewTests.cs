@@ -69,7 +69,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             var issued = await SuccessAsync(await FormAsync("/connect/token", new()
             {
                 ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["client_id"] = "STNG_Child_Mobile",
-                ["device_code"] = grant.GetProperty("device_code").GetString()!,
+                ["device_platform"] = "Android", ["device_code"] = grant.GetProperty("device_code").GetString()!,
                 ["device_proof"] = Convert.ToBase64String(key.SignData(challenge, HashAlgorithmName.SHA256))
             }));
             return (pairingId, issued.GetProperty("access_token").GetString()!);
@@ -92,6 +92,24 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             if (body != null) request.Content = JsonContent.Create(body);
             return await host.Client.SendAsync(request);
         }
+        var devicesPath = $"/api/families/{family.Id}/children/{child.Id}/devices";
+        async Task<JsonElement> Devices() => await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,devicesPath));
+        var paired = (await Devices())[0];
+        Assert.Equal(5,paired.EnumerateObject().Count());
+        var deviceId = paired.GetProperty("deviceId").GetGuid();
+        Assert.Equal("Android",paired.GetProperty("platform").GetString());
+        Assert.Equal(JsonValueKind.Null,paired.GetProperty("lastConnection").ValueKind);
+        Assert.False(paired.GetProperty("hasActiveUsageSession").GetBoolean());
+        var rename = devicesPath + $"/{deviceId}/name";
+        var label = new { displayName = " Study tablet " };
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Get,devicesPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Put,rename,label)).StatusCode);
+        var otherFamily = $"/api/families/{second.Id}/children/{child.Id}/devices";
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Get,otherFamily)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Put,otherFamily + $"/{deviceId}/name",label)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await api.SendAsync(owner,HttpMethod.Put,rename,new { displayName = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,(await api.SendAsync(owner,HttpMethod.Put,rename,label)).StatusCode);
+        Assert.Equal("Study tablet",(await Devices())[0].GetProperty("displayName").GetString());
         var study = $"/api/child/families/{family.Id}/lessons/{lessonId}";
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, study + "/study")).StatusCode);
         var allow = $"/api/families/{family.Id}/lessons/{lessonId}/revisions/{revisionId}/self-study/{child.Id}";
@@ -279,8 +297,10 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now.AddMinutes(-1),
             End = host.Clock.Now.AddMinutes(3), MaximumPermitMinutes = 8
         });
+        Assert.NotEqual(JsonValueKind.Null,(await Devices())[0].GetProperty("lastConnection").ValueKind);
         var permitRequest = new { requestId = Guid.NewGuid(), minutes = 12 };
         var permit = await SuccessAsync(await ChildRequest(HttpMethod.Post,"/api/child/usage/permits",permitRequest));
+        Assert.True((await Devices())[0].GetProperty("hasActiveUsageSession").GetBoolean());
         var copy = await SuccessAsync(await ChildRequest(HttpMethod.Post,"/api/child/usage/permits",permitRequest));
         Assert.Equal(permit.GetProperty("id").GetGuid(),copy.GetProperty("id").GetGuid());
         Assert.Equal(TimeSpan.FromMinutes(3),permit.GetProperty("endsAt").GetDateTime() - permit.GetProperty("startedAt").GetDateTime());
@@ -372,6 +392,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Get,settlementPath)).StatusCode);
         var signedBeforeRevoke = await Proof("POST " + reportRoute,access,pairingId,key);
         (await api.SendAsync(owner,HttpMethod.Post,$"/api/families/{family.Id}/children/{child.Id}/devices/{originalDevice}/revoke")).EnsureSuccessStatusCode();
+        Assert.DoesNotContain((await Devices()).EnumerateArray(), row => row.GetProperty("deviceId").GetGuid() == deviceId);
         using var revokedReport = new HttpRequestMessage(HttpMethod.Post,reportRoute) { Content = JsonContent.Create(reportBody) };
         revokedReport.Headers.Authorization = new AuthenticationHeaderValue("Bearer",access);
         revokedReport.Headers.TryAddWithoutValidation("STNG-Device-Proof",signedBeforeRevoke);

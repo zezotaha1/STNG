@@ -252,6 +252,10 @@ namespace STNG.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("CreatorId");
 
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<string>("ExtraProperties")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")
@@ -273,6 +277,10 @@ namespace STNG.Migrations
 
                     b.Property<Guid>("PairingRequestId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Platform")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<DateTime>("ReservationExpiresAt")
                         .HasColumnType("datetime2");
@@ -347,6 +355,9 @@ namespace STNG.Migrations
                         .HasColumnName("ExtraProperties");
 
                     b.Property<DateTime>("InactivityExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("LastAuthenticatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("LastModificationTime")

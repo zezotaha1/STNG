@@ -31,3 +31,11 @@ Physical Flutter checks pending:
 - Withhold the report past permit expiry. Check that its reserved time cannot be spent again. Check late verified correction against the original lot expiry.
 - Move the device clock forward and backward offline. Check that restart or resend cannot extend the permit or change the saved report.
 - Revoke the pairing while the device is offline, then reconnect. Check that credential recovery terminates, the original item remains blocked, and a later pairing cannot deliver it.
+
+## Parent device management
+
+For an active family Owner or Admin, GET /api/families/{familyId}/children/{childId}/devices returns the currently paired devices in slot order. Each row contains deviceId, displayName, platform, lastConnection and hasActiveUsageSession. Reserved and revoked devices stay outside this current-device list. Revocation retains the server history.
+
+PUT /api/families/{familyId}/children/{childId}/devices/{deviceId}/name accepts a JSON displayName and returns 204. Refresh the list after success. Blank names, control characters and names over 128 characters are invalid. The server trims surrounding spaces. An ordinary member receives 403. A child outside the authorized family context yields 404.
+
+The initiating client may supply device_platform during its device-code exchange at /connect/token. Platform is a self-reported display label. An absent name or platform is unknown. Last connection is the server timestamp of the most recent accepted signed child API authentication. It remains unknown until such activity is recorded. The usage flag follows an active, unexpired server permit for that device and child. It does not indicate network presence. Rename leaves pairing, permit deadlines and history intact.

@@ -19,6 +19,22 @@ public class ChildDevice : AuditedAggregateRoot<Guid>
     public DateTime? RevokedAt { get; private set; }
     public Guid? RevokedByParentId { get; private set; }
 
+    public const int MaxLabelLength = 128;
+    [System.ComponentModel.DataAnnotations.MaxLength(MaxLabelLength)]
+    public string? DisplayName { get; private set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(MaxLabelLength)]
+    public string? Platform { get; private set; }
+
+    public static bool IsValidLabel(string? value) => !string.IsNullOrWhiteSpace(value) &&
+        value.Length <= MaxLabelLength && !System.Linq.Enumerable.Any(value, char.IsControl);
+
+    public void Rename(string name)
+    {
+        if (State != ChildDeviceState.Active || !IsValidLabel(name))
+            throw new BusinessException("STNG:ChildPairingDenied");
+        DisplayName = name.Trim();
+    }
+
     private ChildDevice() { }
 
     public ChildDevice(Guid id, ChildPairingRequest approvedRequest, int slot) : base(id)
@@ -35,12 +51,14 @@ public class ChildDevice : AuditedAggregateRoot<Guid>
         ReservationExpiresAt = approvedRequest.ExpiresAt;
     }
 
-    public void Activate(ChildPairingRequest consumedRequest, DateTime now)
+    public void Activate(ChildPairingRequest consumedRequest, DateTime now, string? platform = null)
     {
         if (State != ChildDeviceState.Reserved || now >= ReservationExpiresAt ||
             consumedRequest.Id != PairingRequestId || consumedRequest.ChildId != ChildId ||
             consumedRequest.State != PairingState.Consumed)
             throw new BusinessException("STNG:ChildPairingDenied");
+        if (platform != null && !IsValidLabel(platform)) throw new BusinessException("STNG:ChildPairingDenied");
+        Platform = platform?.Trim();
         ActivatedAt = now;
         State = ChildDeviceState.Active;
     }

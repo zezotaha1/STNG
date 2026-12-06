@@ -23,6 +23,7 @@ public class ChildSessionManager(
     IRepository<ChildProfile, Guid> children,
     IRepository<Family, Guid> families,
     IRepository<IdentityUser, Guid> users,
+    IRepository<STNG.Wallet.UsagePermit, Guid> permits,
     FamilyManager familyManager,
     IOpenIddictAuthorizationManager authorizations,
     IOpenIddictTokenManager tokens,
@@ -31,6 +32,18 @@ public class ChildSessionManager(
     [UnitOfWork(true)]
     public virtual async Task RevokeDeviceAsync(Guid familyId, Guid childId, Guid deviceId, Guid actorUserId, CancellationToken token)
     {
+        var parentId = await RequireAdministratorAsync(familyId, childId, actorUserId, token, "STNG:ChildPairingDenied");
+        var device = await devices.FindAsync(d => d.Id == deviceId && d.ChildId == childId, cancellationToken: token)
+            ?? throw new BusinessException("STNG:ChildPairingDenied");
+        device.Revoke(parentId, Clock.Now);
+        await devices.UpdateAsync(device, cancellationToken: token);
+        var active = await sessions.GetListAsync(s => s.DeviceId == deviceId && s.RevokedAt == null, cancellationToken: token);
+        foreach (var session in active) await RevokeSessionAsync(session, token);
+    }
+
+    private async Task<Guid> RequireAdministratorAsync(Guid familyId, Guid childId, Guid actorUserId, CancellationToken token,
+        string missingChildCode = FamilyErrorCodes.NotFound)
+    {
         var parent = await familyManager.GetParentByUserIdAsync(actorUserId, token);
         var familyQuery = await families.WithDetailsAsync(x => x.Members);
         var family = await AsyncExecuter.SingleOrDefaultAsync(familyQuery.Where(x => x.Id == familyId &&
@@ -38,16 +51,38 @@ public class ChildSessionManager(
             ?? throw new BusinessException(FamilyErrorCodes.NotFound);
         family.RequireAdministrator(parent.Id);
         if (!await children.AnyAsync(c => c.Id == childId && c.FamilyId == familyId, token))
-            throw new BusinessException("STNG:ChildPairingDenied");
-        var device = await devices.FindAsync(d => d.Id == deviceId && d.ChildId == childId, cancellationToken: token)
-            ?? throw new BusinessException("STNG:ChildPairingDenied");
-        device.Revoke(parent.Id, Clock.Now);
+            throw new BusinessException(missingChildCode);
+        return parent.Id;
+    }
+
+    public sealed record DeviceSummary(Guid DeviceId, string? DisplayName, string? Platform,
+        DateTime? LastConnection, bool HasActiveUsageSession);
+
+    public virtual async Task<System.Collections.Generic.List<DeviceSummary>> ListDevicesAsync(
+        Guid familyId, Guid childId, Guid actorUserId, CancellationToken token)
+    {
+        await RequireAdministratorAsync(familyId, childId, actorUserId, token);
+        var activity = await sessions.GetQueryableAsync();
+        var usage = await permits.GetQueryableAsync();
+        var now = Clock.Now;
+        var query = from device in await devices.GetQueryableAsync()
+                    where device.ChildId == childId && device.State == ChildDeviceState.Active
+                    orderby device.Slot
+                    select new DeviceSummary(device.Id, device.DisplayName, device.Platform,
+                        activity.Where(s => s.DeviceId == device.Id).Max(s => s.LastAuthenticatedAt),
+                        usage.Any(p => p.FamilyId == familyId && p.ChildId == childId && p.DeviceId == device.Id &&
+                            p.Active && p.EndsAt > now));
+        return await AsyncExecuter.ToListAsync(query, token);
+    }
+
+    [UnitOfWork(true)]
+    public virtual async Task RenameAsync(Guid familyId, Guid childId, Guid deviceId, string name, Guid actorUserId, CancellationToken token)
+    {
+        await RequireAdministratorAsync(familyId, childId, actorUserId, token);
+        var device = await devices.FindAsync(d => d.Id == deviceId && d.ChildId == childId &&
+            d.State == ChildDeviceState.Active, cancellationToken: token) ?? throw new BusinessException(FamilyErrorCodes.NotFound);
+        device.Rename(name);
         await devices.UpdateAsync(device, cancellationToken: token);
-        var active = await sessions.GetListAsync(s => s.DeviceId == deviceId && s.RevokedAt == null, cancellationToken: token);
-        foreach (var session in active)
-        {
-            await RevokeSessionAsync(session, token);
-        }
     }
 
     public virtual async Task<(AuthenticatedChild Child, ChildDeviceSession Session)> RequireActiveAsync(
@@ -79,6 +114,7 @@ public class ChildSessionManager(
         var device = await devices.GetAsync(current.Session.DeviceId, cancellationToken: token);
         var request = await requests.GetAsync(device.PairingRequestId, cancellationToken: token);
         current.Session.VerifyAndRotateProof(request.PublicKey, operation, credential, proof);
+        if (operation != "refresh") current.Session.RecordAuthenticatedActivity(Clock.Now);
         if (operation == "refresh") current.Session.Refresh(Clock.Now, options.Value.InactivityLifetime);
         await sessions.UpdateAsync(current.Session, autoSave: true, cancellationToken: token);
         return current;

@@ -23,7 +23,7 @@ public class ChildTokenExchange(ChildEnrollmentManager enrollment, ChildSessionM
         if (!Guid.TryParse(approved.GetClaim(ChildDeviceGrant.PairingClaim), out var pairingId) ||
             encoded?.Length != 88 || !Convert.TryFromBase64String(encoded, proof, out var count) || count != 64)
             throw new BusinessException("STNG:ChildPairingDenied");
-        var (child, device) = await enrollment.ExchangeAsync(pairingId, proof, token);
+        var (child, device) = await enrollment.ExchangeAsync(pairingId, proof, token, (string?)request["device_platform"]);
         var subject = child.IdentityUserId.ToString("D");
         if (!string.Equals(approved.GetClaim(OpenIddictConstants.Claims.Subject), subject, StringComparison.OrdinalIgnoreCase))
             throw new BusinessException("STNG:ChildPairingDenied");

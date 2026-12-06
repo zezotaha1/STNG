@@ -15,6 +15,9 @@ public class ChildDeviceSession : AuditedAggregateRoot<Guid>
     public string ProofChallenge { get; private set; } = null!;
     public DateTime? RevokedAt { get; private set; }
 
+    public DateTime? LastAuthenticatedAt { get; private set; }
+    public void RecordAuthenticatedActivity(DateTime now) => LastAuthenticatedAt = now;
+
     private ChildDeviceSession() { }
 
     public ChildDeviceSession(Guid id, ChildDevice device, string authorizationId, DateTime now, ChildDeviceOptions options)
