@@ -34,10 +34,12 @@ public sealed class RetryOnceRewardExpiry(STNG.Missions.FamilyRewardExpiry sched
 {
     private int calls;
     public int Calls => Volatile.Read(ref calls);
-    public Task<DateTime> OriginalExpiryAsync(Guid familyId, DateTime earnedAt)
+    public Func<Task>? BeforeExpiry { get; set; }
+    public async Task<DateTime> OriginalExpiryAsync(Guid familyId, DateTime earnedAt)
     {
         if (Interlocked.Increment(ref calls) == 1) throw new TimeoutException("Synthetic reward schedule outage.");
-        return schedule.OriginalExpiryAsync(familyId,earnedAt);
+        if (BeforeExpiry != null) await BeforeExpiry();
+        return await schedule.OriginalExpiryAsync(familyId,earnedAt);
     }
 }
 

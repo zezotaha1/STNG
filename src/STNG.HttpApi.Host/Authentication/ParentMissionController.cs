@@ -17,6 +17,7 @@ using Volo.Abp.Users;
 namespace STNG.Authentication;
 
 public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage, int FixedRewardMinutes = 0, bool RequiresParentRewardApproval = false);
+public record WalletAdjustment(Guid RequestId, int Minutes, string Reason);
 public record MissionVersion(int ExpectedVersion);
 
 [Authorize(Policy = "ParentBearer"), ApiController, UnitOfWork(true)]
@@ -36,6 +37,28 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
         if (family.RequireMember(parent.Id).Role == FamilyMemberRole.Member) return Forbid();
         if (!await children.AnyAsync(c => c.Id == childId && c.FamilyId == familyId && c.Status == ChildStatus.Active,token)) return NotFound();
         return null;
+    }
+
+    [HttpGet("~/api/families/{familyId:guid}/children/{childId:guid}/wallet")]
+    public async Task<IActionResult> Balance(Guid familyId, Guid childId, [FromServices] STNG.EntityFrameworkCore.WalletStore wallet, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        return Ok(new { availableMinutes = await wallet.BalanceAsync(familyId,childId,token) });
+    }
+
+    [HttpPost("~/api/families/{familyId:guid}/children/{childId:guid}/wallet/adjustments")]
+    public async Task<IActionResult> Adjust(Guid familyId, Guid childId, WalletAdjustment input,
+        [FromServices] STNG.EntityFrameworkCore.WalletStore wallet, [FromServices] IFamilyRewardExpiry expiry, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        if (input.RequestId == Guid.Empty || input.Minutes is 0 or int.MinValue ||
+            string.IsNullOrWhiteSpace(input.Reason) || input.Reason.Length > 512) return BadRequest();
+        var actor = await parents.GetParentByUserIdAsync(CurrentUser.GetId(),token);
+        var applied = await wallet.AdjustAsync(familyId,childId,actor.Id,input.RequestId,input.Minutes,
+            input.Reason.Trim(),now => expiry.OriginalExpiryAsync(familyId,now),token);
+        return applied ? Ok(new { input.RequestId }) : Conflict();
     }
 
     [HttpPost]

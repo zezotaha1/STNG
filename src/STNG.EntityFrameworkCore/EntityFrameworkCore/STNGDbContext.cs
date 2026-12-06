@@ -40,6 +40,7 @@ public partial class STNGDbContext :
 
     public DbSet<STNG.Lessons.SelfStudyAccess> SelfStudyAccess => Set<STNG.Lessons.SelfStudyAccess>();
     public DbSet<STNG.Missions.ChildMissionAssignment> MissionAssignments => Set<STNG.Missions.ChildMissionAssignment>();
+    public DbSet<STNG.Wallet.WalletEntry> WalletEntries => Set<STNG.Wallet.WalletEntry>();
     public DbSet<STNG.Missions.MissionRewardRequest> MissionRewardRequests => Set<STNG.Missions.MissionRewardRequest>();
     public DbSet<STNG.Assessments.LessonAttempt> LessonAttempts => Set<STNG.Assessments.LessonAttempt>();
     public DbSet<STNG.Lessons.Lesson> Lessons => Set<STNG.Lessons.Lesson>();
@@ -96,6 +97,14 @@ public partial class STNGDbContext :
         builder.ConfigureBlobStoring();
         builder.ApplyConfiguration(new SelfStudyAccessConfiguration());
         builder.ConfigureMissions();
+        builder.Entity<STNG.Wallet.WalletEntry>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "WalletEntries", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.Property(x => x.Reason).HasMaxLength(512);
+            b.HasOne<STNG.Children.ChildProfile>().WithMany().HasForeignKey(x => x.ChildId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.FamilyId,x.ChildId,x.RequestId,x.LotId }).IsUnique();
+        });
         builder.ApplyConfiguration(new LessonAttemptConfiguration());
         builder.ApplyConfiguration(new AttemptAnswerConfiguration());
         builder.ApplyConfiguration(new AttemptResultConfiguration());

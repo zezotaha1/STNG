@@ -125,6 +125,55 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             await Task.Delay(250,automaticDeadline.Token);
         }
         Assert.True(host.Services.GetRequiredService<RetryOnceRewardExpiry>().Calls >= 2);
+        var expiryProbe = host.Services.GetRequiredService<RetryOnceRewardExpiry>();
+        var pairedWorkers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        Guid workerRequest = Guid.NewGuid();
+        await host.InUnitAsync(async sp =>
+        {
+            var assignment = new STNG.Missions.ChildMissionAssignment(Guid.NewGuid(),family.Id,child.Id,Guid.NewGuid(),
+                STNG.Missions.MissionCondition.ChildDeclaration,null,null,6);
+            var request = assignment.Complete(workerRequest,Guid.NewGuid(),0,null,null);
+            await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().InsertAsync(assignment);
+            await sp.GetRequiredService<IRepository<STNG.Missions.MissionRewardRequest,Guid>>().InsertAsync(request);
+        });
+        expiryProbe.BeforeExpiry = async () =>
+        {
+            if (System.Threading.Interlocked.Increment(ref entered) == 2) pairedWorkers.TrySetResult();
+            await pairedWorkers.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        };
+        Task Worker() => host.InUnitAsync(sp => sp.GetRequiredService<STNG.Missions.ProcessMissionRewardJob>()
+            .ExecuteAsync(new STNG.Missions.ProcessMissionRewardArgs(workerRequest)));
+        async Task WorkerWithRetry()
+        {
+            try { await Worker(); }
+            catch (Volo.Abp.Data.AbpDbConcurrencyException) { await Worker(); }
+        }
+        try { await Task.WhenAll(WorkerWithRetry(),WorkerWithRetry()); }
+        finally { expiryProbe.BeforeExpiry = null; }
+        Assert.Equal(2,entered);
+        var wallet = $"/api/families/{family.Id}/children/{child.Id}/wallet";
+        async Task<long> Balance() => (await SuccessAsync(await ChildRequest(HttpMethod.Get,"/api/child/wallet")))
+            .GetProperty("availableMinutes").GetInt64();
+        Assert.Equal(15,await Balance());
+        var gift = new { requestId = Guid.NewGuid(), minutes = 11, reason = "Weekend reading" };
+        var giftReplies = await Task.WhenAll(Enumerable.Range(0,2).Select(_ => api.SendAsync(owner,HttpMethod.Post,wallet + "/adjustments",gift)));
+        Assert.All(giftReplies,r => r.EnsureSuccessStatusCode());
+        Assert.Equal(26,await Balance());
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Post,wallet + "/adjustments",gift)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Get,
+            $"/api/families/{second.Id}/children/{child.Id}/wallet")).StatusCode);
+        var deduct = new { requestId = Guid.NewGuid(), minutes = -4, reason = "Schedule correction" };
+        await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,wallet + "/adjustments",deduct));
+        await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,wallet + "/adjustments",deduct));
+        Assert.Equal(22,await Balance());
+        await host.InUnitAsync(async sp =>
+        {
+            var rows = await sp.GetRequiredService<IRepository<STNG.Wallet.WalletEntry,Guid>>()
+                .GetListAsync(e => e.RequestId == deduct.requestId || e.RequestId == gift.requestId);
+            Assert.Equal(7,rows.Sum(e => e.Minutes));
+            Assert.All(rows,e => Assert.Equal(owner.ParentId,e.ActorParentId));
+        });
         var definition = new { requestId = Guid.NewGuid(), condition = 1, lessonRevisionId = revisionId, passingPercentage = 95m, fixedRewardMinutes = 12, requiresParentRewardApproval = true };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member,HttpMethod.Post,parentMissions,definition)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Post,
