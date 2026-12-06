@@ -13,7 +13,8 @@ using Volo.Abp.Timing;
 
 namespace STNG.EntityFrameworkCore;
 
-public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock clock, IGuidGenerator ids, IFamilyDaySchedule schedule) : ITransientDependency
+public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock clock, IGuidGenerator ids, IFamilyDaySchedule schedule,
+    Microsoft.Extensions.Options.IOptionsMonitor<ReconciliationExperiment> experiments, Volo.Abp.BackgroundJobs.IBackgroundJobManager jobs) : ITransientDependency
 {
     public async Task<long> BalanceAsync(Guid family, Guid child, CancellationToken token)
     {
@@ -54,12 +55,53 @@ public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock cloc
         minutes = (int)Math.Min(minutes,Math.Floor((firstExpiry - now).TotalMinutes));
         if (minutes <= 0) return null;
         var permit = new UsagePermit(ids.Create(),family,child,device,request,requested,now,now.AddMinutes(minutes));
+        var experiment = experiments.CurrentValue;
+        if (experiment.ChargeFullReservationProvisionally && experiment.Grace is TimeSpan grace)
+        {
+            permit.ScheduleReconciliation(grace);
+            await jobs.EnqueueAsync(new ReconcilePermitArgs(child,permit.Id),delay:permit.ReconcileAfter!.Value-now);
+        }
         db.UsagePermits.Add(permit);
         int order = 0;
         foreach (var debit in wallet.Allocate(minutes))
             db.PermitReservations.Add(new PermitReservation(ids.Create(),permit.Id,lots.Single(l => l.Id == debit.LotId),debit.Minutes,order++));
         await db.SaveChangesAsync(token);
         return permit;
+    }
+
+    public async Task<bool> ReceiveAsync(Guid family, Guid child, Guid device, Guid permitId, Guid report, int minutes, CancellationToken token)
+    {
+        var db = await contexts.GetDbContextAsync();
+        await LockAsync(db,child,token);
+        var permit = await db.UsagePermits.SingleOrDefaultAsync(p => p.Id == permitId && p.FamilyId == family &&
+            p.ChildId == child && p.DeviceId == device,token);
+        if (permit == null || !permit.Receive(report,minutes,clock.Now)) return false;
+        await db.SaveChangesAsync(token);
+        return true;
+    }
+
+    public async Task ProvisionalAsync(Guid child, Guid permitId, CancellationToken token)
+    {
+        var db = await contexts.GetDbContextAsync();
+        await LockAsync(db,child,token);
+        var permit = await db.UsagePermits.SingleOrDefaultAsync(p => p.Id == permitId && p.ChildId == child,token);
+        if (permit == null || permit.ProvisionalAt.HasValue || permit.SettledMinutes.HasValue ||
+            !permit.ReconcileAfter.HasValue || permit.ReconcileAfter > clock.Now) return;
+        var holds = await db.PermitReservations.Where(h => h.PermitId == permitId).ToListAsync(token);
+        if (holds.Count == 0) throw new InvalidOperationException("Reservation missing.");
+        permit.MarkProvisional(clock.Now);
+        var operationId = ids.Create();
+        foreach (var hold in holds)
+        {
+            if (hold.Source == TimeSource.MissionReward)
+            {
+                var reward = await db.MissionAssignments.SingleAsync(a => a.Id == hold.LotId && a.ChildId == child && a.FamilyId == permit.FamilyId,token);
+                reward.SettleReservedReward(hold.Minutes);
+            }
+            db.WalletEntries.Add(new WalletEntry(ids.Create(),permit.FamilyId,child,Guid.Empty,operationId,hold.LotId,
+                hold.Source,-hold.Minutes,"Provisional usage",hold.ExpiresAt,permitId));
+        }
+        await db.SaveChangesAsync(token);
     }
 
     // This internal operation takes a report whose authenticity has already been verified.
@@ -70,21 +112,27 @@ public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock cloc
         var permit = await db.UsagePermits.SingleOrDefaultAsync(p => p.Id == permitId && p.ChildId == child &&
             p.FamilyId == family && p.DeviceId == device,token);
         if (permit == null || reportId == Guid.Empty || used < 0) return false;
+        if (permit.SubmittedReportId.HasValue && (permit.SubmittedReportId != reportId || permit.SubmittedMinutes != used)) return false;
         if (permit.SettledMinutes.HasValue) return permit.ReportId == reportId && permit.SettledMinutes == used;
         var holds = await db.PermitReservations.Where(h => h.PermitId == permitId).OrderBy(h => h.AllocationOrder).ToListAsync(token);
         if (holds.Count == 0 || used > holds.Sum(h => h.Minutes) || used > (clock.Now - permit.StartedAt).TotalMinutes) return false;
         permit.Settle(reportId,used);
         var remaining = used;
+        var operationId = ids.Create();
         foreach (var hold in holds)
         {
-            if (remaining == 0) break;
+            if (remaining == 0 && !permit.ProvisionalAt.HasValue) break;
             var charged = Math.Min(remaining,hold.Minutes);
             if (hold.Source == TimeSource.MissionReward)
             {
                 var reward = await db.MissionAssignments.SingleAsync(a => a.Id == hold.LotId && a.ChildId == child && a.FamilyId == family,token);
-                reward.SettleReservedReward(charged);
+                if (!permit.ProvisionalAt.HasValue) reward.SettleReservedReward(charged);
+                else if (hold.Minutes > charged) reward.CorrectProvisionalReward(hold.Minutes - charged);
             }
-            db.WalletEntries.Add(new WalletEntry(ids.Create(),family,child,Guid.Empty,permitId,hold.LotId,hold.Source,-charged,"Confirmed usage",hold.ExpiresAt));
+            var adjustment = permit.ProvisionalAt.HasValue ? hold.Minutes - charged : -charged;
+            if (adjustment != 0)
+                db.WalletEntries.Add(new WalletEntry(ids.Create(),family,child,Guid.Empty,operationId,hold.LotId,hold.Source,
+                    adjustment,permit.ProvisionalAt.HasValue ? "Verified usage correction" : "Confirmed usage",hold.ExpiresAt,permitId));
             remaining -= charged;
         }
         await db.SaveChangesAsync(token);
@@ -150,7 +198,7 @@ public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock cloc
         lots.AddRange(rewards);
         var reserved = await (from hold in db.PermitReservations
             join permit in db.UsagePermits on hold.PermitId equals permit.Id
-            where permit.ChildId == child && permit.FamilyId == family && permit.SettledMinutes == null
+            where permit.ChildId == child && permit.FamilyId == family && permit.SettledMinutes == null && permit.ProvisionalAt == null
             group hold by hold.LotId into holds select new { Lot = holds.Key, Minutes = holds.Sum(h => h.Minutes) })
             .ToDictionaryAsync(h => h.Lot,h => h.Minutes,token);
         return lots.Select(l => l with { ReservedMinutes = reserved.GetValueOrDefault(l.Id) }).ToList();

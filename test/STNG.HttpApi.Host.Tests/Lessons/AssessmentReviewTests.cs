@@ -303,11 +303,29 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var claims = await Task.WhenAll(IssueFromDevice(Guid.NewGuid()),IssueFromDevice(Guid.NewGuid()));
         Assert.Single(claims, granted => granted);
         Assert.Equal(24,await Balance());
+        var reportId = Guid.NewGuid();
+        var permitId = permit.GetProperty("id").GetGuid();
+        var reportRoute = $"/api/child/usage/permits/{permitId}/reports";
+        var reportBody = new { reportId,usedMinutes = 1,childId = Guid.NewGuid(),deviceId = Guid.NewGuid() };
+        Assert.Equal(HttpStatusCode.Accepted,(await ChildRequest(HttpMethod.Post,reportRoute,reportBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted,(await ChildRequest(HttpMethod.Post,reportRoute,reportBody)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,reportRoute,new { reportId,usedMinutes = 2 })).StatusCode);
+        Guid otherPermitId = default;
+        Guid originalDevice = default;
+        await host.InUnitAsync(async sp =>
+        {
+            var repo = sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>();
+            originalDevice = (await repo.GetAsync(permitId)).DeviceId;
+            otherPermitId = (await repo.GetAsync(p => p.ChildId == child.Id && p.Active)).Id;
+        });
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,
+            $"/api/child/usage/permits/{otherPermitId}/reports",new { reportId,usedMinutes = 0 })).StatusCode);
+        Assert.Equal(24,await Balance());
         await host.InUnitAsync(async sp =>
         {
             var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
             var record = await sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>().GetAsync(permit.GetProperty("id").GetGuid());
-            var report = Guid.NewGuid();
+            var report = reportId;
             Task<bool> Settle(Guid device,int used) => store.SettleVerifiedAsync(family.Id,child.Id,device,record.Id,report,used,default);
             Assert.False(await Settle(Guid.NewGuid(),1));
             Assert.False(await Settle(record.DeviceId,4));
@@ -329,6 +347,20 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.Equal(correction.Reason, changed.Reason);
         });
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
+        var settlementPath = $"/api/families/{family.Id}/children/{child.Id}/usage/permits/{permitId}/settlement";
+        var status = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,settlementPath));
+        Assert.Equal(1,status.GetProperty("submittedMinutes").GetInt32());
+        Assert.Equal(1,status.GetProperty("confirmedMinutes").GetInt32());
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Get,settlementPath)).StatusCode);
+        var signedBeforeRevoke = await Proof("POST " + reportRoute,access);
+        (await api.SendAsync(owner,HttpMethod.Post,$"/api/families/{family.Id}/children/{child.Id}/devices/{originalDevice}/revoke")).EnsureSuccessStatusCode();
+        using var revokedReport = new HttpRequestMessage(HttpMethod.Post,reportRoute) { Content = JsonContent.Create(reportBody) };
+        revokedReport.Headers.Authorization = new AuthenticationHeaderValue("Bearer",access);
+        revokedReport.Headers.TryAddWithoutValidation("STNG-Device-Proof",signedBeforeRevoke);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await host.Client.SendAsync(revokedReport)).StatusCode);
+        var experiment = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<STNG.Wallet.ReconciliationExperiment>>().CurrentValue;
+        Assert.Null(experiment.Grace);
+        experiment.ChargeFullReservationProvisionally = true;
         var midnight = host.Clock.Now.Date.AddDays(2);
         host.Clock.Advance(midnight.AddMinutes(-2) - host.Clock.Now);
         schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
@@ -338,10 +370,62 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         await host.InUnitAsync(async sp =>
         {
             var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
+            experiment.Grace = TimeSpan.FromMinutes(1);
             var capped = await store.IssueAsync(family.Id,child.Id,Guid.NewGuid(),Guid.NewGuid(),10,default);
             Assert.NotNull(capped);
             Assert.Equal(midnight,capped.EndsAt);
         });
+        foreach (var graceMinutes in new[] { 1,2,3 })
+        {
+            experiment.Grace = TimeSpan.FromMinutes(graceMinutes);
+            STNG.Wallet.UsagePermit trial = null!;
+            await host.InUnitAsync(async sp =>
+            {
+                var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
+                trial = graceMinutes == 1 ? await sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>()
+                    .GetAsync(p => p.ChildId == child.Id && p.EndsAt == midnight) :
+                    (await store.IssueAsync(family.Id,child.Id,originalDevice,Guid.NewGuid(),2,default))!;
+                Assert.Equal(trial.EndsAt.AddMinutes(graceMinutes),trial.ReconcileAfter);
+            });
+            host.Clock.Advance(trial.ReconcileAfter!.Value.AddSeconds(-1) - host.Clock.Now);
+            await host.InUnitAsync(async sp =>
+            {
+                await sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>().ProvisionalAsync(child.Id,trial.Id,default);
+                Assert.Null((await sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>().GetAsync(trial.Id)).ProvisionalAt);
+            });
+            host.Clock.Advance(TimeSpan.FromSeconds(1));
+            using var deadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+            while (true)
+            {
+                bool charged = false;
+                await host.InUnitAsync(async sp =>
+                {
+                    var p = await sp.GetRequiredService<IRepository<STNG.Wallet.UsagePermit,Guid>>().GetAsync(trial.Id);
+                    charged = p.ProvisionalAt.HasValue;
+                    Assert.Null(p.SettledMinutes);
+                });
+                if (charged) break;
+                await Task.Delay(250,deadline.Token);
+            }
+            await host.InUnitAsync(async sp =>
+            {
+                var store = sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>();
+                var report = Guid.NewGuid();
+                var before = await store.BalanceAsync(family.Id,child.Id,default);
+                Assert.True(await store.ReceiveAsync(family.Id,child.Id,trial.DeviceId,trial.Id,report,1,default));
+                Assert.Equal(before,await store.BalanceAsync(family.Id,child.Id,default));
+                Assert.True(await store.SettleVerifiedAsync(family.Id,child.Id,trial.DeviceId,trial.Id,report,1,default));
+                Assert.True(await store.SettleVerifiedAsync(family.Id,child.Id,trial.DeviceId,trial.Id,report,1,default));
+                Assert.Equal(before + (graceMinutes == 1 ? 0 : 1),await store.BalanceAsync(family.Id,child.Id,default));
+                var ledger = await sp.GetRequiredService<IRepository<STNG.Wallet.WalletEntry,Guid>>()
+                    .GetListAsync(e => e.UsagePermitId == trial.Id);
+                Assert.Equal(-1,ledger.Sum(e => e.Minutes));
+                var provisional = Assert.Single(ledger,e => e.Reason == "Provisional usage");
+                var correctionEntry = Assert.Single(ledger,e => e.Reason == "Verified usage correction");
+                Assert.Equal(provisional.LotId,correctionEntry.LotId);
+                Assert.Equal(provisional.ExpiresAt,correctionEntry.ExpiresAt);
+            });
+        }
     }
     private async Task<HttpResponseMessage> FormAsync(string path, Dictionary<string, string> values, string? bearer = null)
     {

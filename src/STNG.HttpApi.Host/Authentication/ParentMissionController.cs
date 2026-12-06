@@ -39,6 +39,19 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
         return null;
     }
 
+    [HttpGet("~/api/families/{familyId:guid}/children/{childId:guid}/usage/permits/{permitId:guid}/settlement")]
+    public async Task<IActionResult> Settlement(Guid familyId, Guid childId, Guid permitId,
+        [FromServices] IRepository<STNG.Wallet.UsagePermit,Guid> permits, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        var permit = await permits.FindAsync(p => p.Id == permitId && p.FamilyId == familyId && p.ChildId == childId,cancellationToken:token);
+        if (permit == null) return NotFound();
+        return Ok(new { permit.ReceivedAt, permit.SubmittedMinutes, permit.ProvisionalAt,
+            provisionalMinutes = permit.ProvisionalAt.HasValue ? (int?)(permit.EndsAt - permit.StartedAt).TotalMinutes : null,
+            confirmedMinutes = permit.SettledMinutes });
+    }
+
     [HttpGet("~/api/families/{familyId:guid}/children/{childId:guid}/wallet")]
     public async Task<IActionResult> Balance(Guid familyId, Guid childId, [FromServices] STNG.EntityFrameworkCore.WalletStore wallet, CancellationToken token)
     {

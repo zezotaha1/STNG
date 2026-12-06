@@ -3,6 +3,12 @@ using Volo.Abp.Domain.Entities;
 
 namespace STNG.Wallet;
 
+public class ReconciliationExperiment
+{
+    public TimeSpan? Grace { get; set; }
+    public bool ChargeFullReservationProvisionally { get; set; }
+}
+
 public class UsagePermit : Entity<Guid>
 {
     public Guid FamilyId { get; private set; }
@@ -12,6 +18,38 @@ public class UsagePermit : Entity<Guid>
     public int RequestedMinutes { get; private set; }
     public DateTime StartedAt { get; private set; }
     public DateTime EndsAt { get; private set; }
+    public Guid? SubmittedReportId { get; private set; }
+    public int? SubmittedMinutes { get; private set; }
+    public DateTime? ReceivedAt { get; private set; }
+    public DateTime? ProvisionalAt { get; private set; }
+    public DateTime? ReconcileAfter { get; private set; }
+
+    public void ScheduleReconciliation(TimeSpan grace)
+    {
+        if (grace <= TimeSpan.Zero || ReconcileAfter.HasValue) throw new ArgumentOutOfRangeException(nameof(grace));
+        ReconcileAfter = EndsAt.Add(grace);
+    }
+
+    public bool Receive(Guid report, int minutes, DateTime now)
+    {
+        if (report == Guid.Empty || minutes < 0 || minutes > (EndsAt - StartedAt).TotalMinutes ||
+            minutes > (now - StartedAt).TotalMinutes) return false;
+        if (ReportId.HasValue) return ReportId == report && SettledMinutes == minutes;
+        if (SubmittedReportId.HasValue) return SubmittedReportId == report && SubmittedMinutes == minutes;
+        SubmittedReportId = report;
+        SubmittedMinutes = minutes;
+        ReceivedAt = now;
+        return true;
+    }
+
+    public void MarkProvisional(DateTime now)
+    {
+        if (!ReconcileAfter.HasValue || ReconcileAfter > now || ProvisionalAt.HasValue || SettledMinutes.HasValue)
+            throw new InvalidOperationException("Permit is ineligible for provisional accounting.");
+        ProvisionalAt = now;
+        Active = false;
+    }
+
     public int? SettledMinutes { get; private set; }
     public Guid? ReportId { get; private set; }
     public void Settle(Guid reportId, int used)

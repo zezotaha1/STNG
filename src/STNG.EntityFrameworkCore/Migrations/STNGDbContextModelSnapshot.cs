@@ -1489,6 +1489,15 @@ namespace STNG.Migrations
                     b.Property<Guid>("FamilyId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("ProvisionalAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReconcileAfter")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid?>("ReportId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1503,6 +1512,12 @@ namespace STNG.Migrations
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("SubmittedMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("SubmittedReportId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
@@ -1557,6 +1572,9 @@ namespace STNG.Migrations
 
                     b.Property<int>("Source")
                         .HasColumnType("int");
+
+                    b.Property<Guid?>("UsagePermitId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 

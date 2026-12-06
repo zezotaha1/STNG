@@ -102,6 +102,12 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
         State == AssignmentState.Completed && RewardVersion == CompletionVersion && RewardExpiresAt > now &&
         (!RequiresParentRewardApproval || RewardApprovedBy.HasValue) ? FixedRewardMinutes - UsedRewardMinutes : 0;
 
+    public void CorrectProvisionalReward(int minutes)
+    {
+        if (minutes <= 0 || minutes > UsedRewardMinutes) throw new InvalidOperationException("Invalid provisional correction.");
+        UsedRewardMinutes -= minutes;
+    }
+
     public void SettleReservedReward(int minutes)
     {
         if (minutes <= 0 || minutes > FixedRewardMinutes - UsedRewardMinutes)

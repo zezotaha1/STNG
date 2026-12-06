@@ -17,6 +17,7 @@ using Volo.Abp.Uow;
 
 namespace STNG.Authentication;
 
+public record SubmitUsageReport(Guid ReportId, [property: System.Text.Json.Serialization.JsonRequired] int UsedMinutes);
 public record RequestUsagePermit(Guid RequestId, int Minutes);
 public record CompleteMission(Guid RequestId, int ExpectedVersion, Guid? AttemptId);
 
@@ -29,6 +30,17 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
 {
     private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
         await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
+
+    [ChildDeviceAccess,HttpPost("~/api/child/usage/permits/{permitId:guid}/reports")]
+    public async Task<IActionResult> Report(Guid permitId,SubmitUsageReport input,[FromServices] STNG.EntityFrameworkCore.WalletStore wallet,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var context = current.Value;
+        if (!await wallet.ReceiveAsync(context.Child.FamilyId,context.Child.Id,context.Session.DeviceId,permitId,input.ReportId,input.UsedMinutes,token))
+            return Conflict();
+        return Accepted(new { input.ReportId });
+    }
 
     [ChildDeviceAccess,HttpPost("~/api/child/usage/permits")]
     public async Task<IActionResult> IssuePermit(RequestUsagePermit input,[FromServices] STNG.EntityFrameworkCore.WalletStore wallet,CancellationToken token)
