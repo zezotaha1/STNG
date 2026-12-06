@@ -30,48 +30,52 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var member = await api.ParentAsync();
         await api.AddApprovedAsync(family.Id, owner, member);
         var second = await api.CreateAsync(member);
-        var question = new QuizQuestion(Guid.NewGuid(), QuestionKind.Essay, "Explain halves.", 4m, [], null,
-            "Two equal parts.", new System.Collections.Generic.Dictionary<string,string> { ["parts"] = "Equal parts." });
-        var lessonId = Guid.NewGuid();
-        var revisionId = Guid.NewGuid();
-        await host.InUnitAsync(async sp =>
-        {
-            var lesson = new Lesson(lessonId, family.Id, owner.ParentId, Guid.NewGuid(), "Halves");
-            lesson.SaveDraft("Halves", "Divide equally.");
-            lesson.SaveQuiz(new QuizDefinition(75m, [question]));
-            var revision = lesson.Publish(revisionId, owner.ParentId, Guid.NewGuid(), DateTime.UtcNow);
-            await sp.GetRequiredService<IRepository<Lesson, Guid>>().InsertAsync(lesson);
-            await sp.GetRequiredService<IRepository<LessonRevision, Guid>>().InsertAsync(revision);
-        });
+        var question = new QuizItemDto { Id = Guid.NewGuid(), Type = QuizItemType.Essay, Prompt = "Explain halves.",
+            Points = 4m, ModelAnswer = "Two equal parts.", Rubric = new() { ["parts"] = "Equal parts." } };
+        var lessons = $"/api/families/{family.Id}/lessons";
+        var draft = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,lessons,
+            new CreateLessonDto { RequestId = Guid.NewGuid(), Title = "Halves" }));
+        var lessonId = draft.GetProperty("id").GetGuid();
+        var authoring = $"{lessons}/{lessonId}";
+        draft = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Put,authoring + "/draft",
+            new SaveLessonDraftDto { Title = "Halves", Content = "Divide equally.", ConcurrencyStamp = draft.GetProperty("concurrencyStamp").GetString()! }));
+        draft = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Put,authoring + "/draft/quiz",
+            new SaveQuizDraftDto { Questions = [question], PassingPercentage = 75m, ConcurrencyStamp = draft.GetProperty("concurrencyStamp").GetString()! }));
+        var published = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,authoring + "/publish",
+            new PublishLessonDto { RequestId = Guid.NewGuid(), ConcurrencyStamp = draft.GetProperty("concurrencyStamp").GetString()! }));
+        var revisionId = published.GetProperty("id").GetGuid();
         var childResponse = await api.SendAsync(owner, HttpMethod.Post, $"/api/families/{family.Id}/children",
             new CreateChildDto { RequestId = Guid.NewGuid(), DisplayName = "Sample", DateOfBirth = new DateOnly(2014, 6, 1) });
         childResponse.EnsureSuccessStatusCode();
         var child = (await childResponse.Content.ReadFromJsonAsync<ChildProfileDto>())!;
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var start = await FormAsync("/connect/child/device", new()
+        async Task<(Guid Id, string Access)> PairAsync(ECDsa key)
         {
-            ["client_id"] = "STNG_Child_Mobile", ["scope"] = "stng.child offline_access",
-            ["device_public_key"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())
-        });
-        var grant = await SuccessAsync(start);
-        var pairingId = grant.GetProperty("pairing_id").GetGuid();
-        var approval = await FormAsync("/connect/child/verify", new()
-        {
-            ["user_code"] = grant.GetProperty("user_code").GetString()!,
-            ["familyId"] = family.Id.ToString(), ["childId"] = child.Id.ToString(),
-            ["pairingId"] = pairingId.ToString(), ["approved"] = "true"
-        }, owner.Token);
-        await EnsureSuccessAsync(approval);
-        var challenge = Convert.FromBase64String(grant.GetProperty("device_challenge").GetString()!);
-        var issued = await SuccessAsync(await FormAsync("/connect/token", new()
-        {
-            ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["client_id"] = "STNG_Child_Mobile",
-            ["device_code"] = grant.GetProperty("device_code").GetString()!,
-            ["device_proof"] = Convert.ToBase64String(key.SignData(challenge, HashAlgorithmName.SHA256))
-        }));
-        var access = issued.GetProperty("access_token").GetString()!;
-
-        async Task<string> Proof(string operation, string credential)
+            var start = await FormAsync("/connect/child/device", new()
+            {
+                ["client_id"] = "STNG_Child_Mobile", ["scope"] = "stng.child offline_access",
+                ["device_public_key"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())
+            });
+            var grant = await SuccessAsync(start);
+            var pairingId = grant.GetProperty("pairing_id").GetGuid();
+            var approval = await FormAsync("/connect/child/verify", new()
+            {
+                ["user_code"] = grant.GetProperty("user_code").GetString()!,
+                ["familyId"] = family.Id.ToString(), ["childId"] = child.Id.ToString(),
+                ["pairingId"] = pairingId.ToString(), ["approved"] = "true"
+            }, owner.Token);
+            await EnsureSuccessAsync(approval);
+            var challenge = Convert.FromBase64String(grant.GetProperty("device_challenge").GetString()!);
+            var issued = await SuccessAsync(await FormAsync("/connect/token", new()
+            {
+                ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["client_id"] = "STNG_Child_Mobile",
+                ["device_code"] = grant.GetProperty("device_code").GetString()!,
+                ["device_proof"] = Convert.ToBase64String(key.SignData(challenge, HashAlgorithmName.SHA256))
+            }));
+            return (pairingId, issued.GetProperty("access_token").GetString()!);
+        }
+        var (pairingId, access) = await PairAsync(key);
+        async Task<string> Proof(string operation, string credential, Guid pairingId, ECDsa key)
         {
             var response = await host.Client.GetAsync($"/api/child-device-enrollment/sessions/{pairingId}/challenge");
             var next = (await SuccessAsync(response)).GetProperty("challenge").GetString();
@@ -79,11 +83,12 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             var data = Encoding.UTF8.GetBytes($"STNG-child-v1\n{pairingId:D}\n{next}\n{operation}\n{hash}");
             return Convert.ToBase64String(key.SignData(data, HashAlgorithmName.SHA256));
         }
-        async Task<HttpResponseMessage> ChildRequest(HttpMethod method, string path, object? body = null)
+        Task<HttpResponseMessage> ChildRequest(HttpMethod method, string path, object? body = null) => SendDevice(method,path,body,pairingId,access,key);
+        async Task<HttpResponseMessage> SendDevice(HttpMethod method, string path, object? body, Guid pairingId, string access, ECDsa key)
         {
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
-            request.Headers.TryAddWithoutValidation("STNG-Device-Proof", await Proof(method.Method + " " + path, access));
+            request.Headers.TryAddWithoutValidation("STNG-Device-Proof", await Proof(method.Method + " " + path, access, pairingId, key));
             if (body != null) request.Content = JsonContent.Create(body);
             return await host.Client.SendAsync(request);
         }
@@ -250,6 +255,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             var a = await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().GetAsync(assignmentId);
             Assert.Equal(12,a.SpendableRewardMinutes(host.Clock.Now));
         });
+        Assert.Equal(34, await Balance());
         await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions + $"/{assignmentId}/reopen",new { expectedVersion = 1 }));
         Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,mission + "/complete",complete)).StatusCode);
         await host.InUnitAsync(async sp =>
@@ -286,22 +292,22 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         {
             ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now, End = host.Clock.Now.AddHours(1), MaximumPermitMinutes = 5
         });
-        var devicesReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entrants = 0;
-        async Task<bool> IssueFromDevice(Guid device)
+        using var secondKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondDevice = await PairAsync(secondKey);
+        const string permitRoute = "/api/child/usage/permits";
+        async Task<HttpRequestMessage> PreparePermit(Guid session, string token, ECDsa signer)
         {
-            bool issued = false;
-            await host.InUnitAsync(async sp =>
-            {
-                if (System.Threading.Interlocked.Increment(ref entrants) == 2) devicesReady.SetResult();
-                await devicesReady.Task.WaitAsync(TimeSpan.FromSeconds(15));
-                issued = await sp.GetRequiredService<STNG.EntityFrameworkCore.WalletStore>().IssueAsync(family.Id,child.Id,
-                    device,Guid.NewGuid(),20,default) != null;
-            });
-            return issued;
+            var request = new HttpRequestMessage(HttpMethod.Post,permitRoute)
+            { Content = JsonContent.Create(new { requestId = Guid.NewGuid(), minutes = 20 }) };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer",token);
+            request.Headers.TryAddWithoutValidation("STNG-Device-Proof",await Proof("POST " + permitRoute,token,session,signer));
+            return request;
         }
-        var claims = await Task.WhenAll(IssueFromDevice(Guid.NewGuid()),IssueFromDevice(Guid.NewGuid()));
-        Assert.Single(claims, granted => granted);
+        using var firstRequest = await PreparePermit(pairingId,access,key);
+        using var secondRequest = await PreparePermit(secondDevice.Id,secondDevice.Access,secondKey);
+        var claims = await Task.WhenAll(host.Client.SendAsync(firstRequest),host.Client.SendAsync(secondRequest));
+        Assert.Single(claims, reply => reply.IsSuccessStatusCode);
+        Assert.Single(claims, reply => reply.StatusCode == HttpStatusCode.Conflict);
         Assert.Equal(24,await Balance());
         var reportId = Guid.NewGuid();
         var permitId = permit.GetProperty("id").GetGuid();
@@ -318,8 +324,11 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             originalDevice = (await repo.GetAsync(permitId)).DeviceId;
             otherPermitId = (await repo.GetAsync(p => p.ChildId == child.Id && p.Active)).Id;
         });
-        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,
-            $"/api/child/usage/permits/{otherPermitId}/reports",new { reportId,usedMinutes = 0 })).StatusCode);
+        var losingDevice = claims[0].IsSuccessStatusCode ? secondDevice : (Id: pairingId, Access: access);
+        var losingKey = claims[0].IsSuccessStatusCode ? secondKey : key;
+        Assert.Equal(HttpStatusCode.Conflict,(await SendDevice(HttpMethod.Post,
+            $"/api/child/usage/permits/{otherPermitId}/reports",new { reportId,usedMinutes = 0 },
+            losingDevice.Id,losingDevice.Access,losingKey)).StatusCode);
         Assert.Equal(24,await Balance());
         await host.InUnitAsync(async sp =>
         {
@@ -352,7 +361,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(1,status.GetProperty("submittedMinutes").GetInt32());
         Assert.Equal(1,status.GetProperty("confirmedMinutes").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Get,settlementPath)).StatusCode);
-        var signedBeforeRevoke = await Proof("POST " + reportRoute,access);
+        var signedBeforeRevoke = await Proof("POST " + reportRoute,access,pairingId,key);
         (await api.SendAsync(owner,HttpMethod.Post,$"/api/families/{family.Id}/children/{child.Id}/devices/{originalDevice}/revoke")).EnsureSuccessStatusCode();
         using var revokedReport = new HttpRequestMessage(HttpMethod.Post,reportRoute) { Content = JsonContent.Create(reportBody) };
         revokedReport.Headers.Authorization = new AuthenticationHeaderValue("Bearer",access);
@@ -420,10 +429,16 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
                 var ledger = await sp.GetRequiredService<IRepository<STNG.Wallet.WalletEntry,Guid>>()
                     .GetListAsync(e => e.UsagePermitId == trial.Id);
                 Assert.Equal(-1,ledger.Sum(e => e.Minutes));
-                var provisional = Assert.Single(ledger,e => e.Reason == "Provisional usage");
-                var correctionEntry = Assert.Single(ledger,e => e.Reason == "Verified usage correction");
-                Assert.Equal(provisional.LotId,correctionEntry.LotId);
-                Assert.Equal(provisional.ExpiresAt,correctionEntry.ExpiresAt);
+                var debits = ledger.Where(e => e.Reason == "Provisional usage").ToList();
+                var corrections = ledger.Where(e => e.Reason == "Verified usage correction").ToList();
+                Assert.Equal(-2, debits.Sum(e => e.Minutes));
+                Assert.Equal(1, corrections.Sum(e => e.Minutes));
+                Assert.All(corrections, credit =>
+                {
+                    var debit = Assert.Single(debits, entry => entry.LotId == credit.LotId);
+                    Assert.Equal(debit.ExpiresAt, credit.ExpiresAt);
+                    Assert.InRange(credit.Minutes, 1, -debit.Minutes);
+                });
             });
         }
     }

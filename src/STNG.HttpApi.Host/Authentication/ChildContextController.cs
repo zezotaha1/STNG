@@ -62,7 +62,7 @@ public class ChildContextController(ChildSessionManager manager, IRepository<Chi
 
 public abstract class DeviceAuthenticatedController(ChildSessionManager manager) : STNGController
 {
-    protected async Task<(STNG.Children.ChildProfile Child, ChildDeviceSession Session)?> VerifyDeviceAsync(CancellationToken token)
+    protected async Task<(AuthenticatedChild Child, ChildDeviceSession Session)?> VerifyDeviceAsync(CancellationToken token)
     {
         if (!User.HasScope(ChildDeviceGrant.Scope) ||
             !Guid.TryParse(User.GetClaim(ChildDeviceGrant.SessionClaim), out var sessionId) ||
