@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using Microsoft.Extensions.DependencyInjection;
+using STNG.ChildDevices;
+using Volo.Abp.Data;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -39,8 +42,29 @@ public class ParentTokenController : TokenController
         return result is SignInResult ? result : InvalidCredentials();
     }
 
+    protected override Task<IActionResult> HandleDeviceCodeAsync(OpenIddictRequest request) =>
+        request.ClientId == ChildDeviceOptions.ClientId ? ChildGrantAsync(request, false) : base.HandleDeviceCodeAsync(request);
+
+    private async Task<IActionResult> ChildGrantAsync(OpenIddictRequest request, bool refresh)
+    {
+        var principal = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
+        if (principal == null) return InvalidCredentials();
+        try
+        {
+            var exchange = HttpContext.RequestServices.GetRequiredService<ChildTokenExchange>();
+            var child = refresh
+                ? await exchange.RefreshAsync(principal, request, HttpContext.RequestAborted)
+                : await exchange.ExchangeAsync(principal, request, HttpContext.RequestAborted);
+            if (child == null) return InvalidCredentials();
+            return SignIn(child, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+        catch (BusinessException) { return InvalidCredentials(); }
+        catch (AbpDbConcurrencyException) { return InvalidCredentials(); }
+    }
+
     protected override async Task<IActionResult> HandleRefreshTokenAsync(OpenIddictRequest request)
     {
+        if (request.ClientId == ChildDeviceOptions.ClientId) return await ChildGrantAsync(request, true);
         if (request.ClientId == ParentAuthenticationConsts.MobileClientId)
         {
             var principal = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;

@@ -57,6 +57,20 @@ public class OpenIddictDataSeedContributor : OpenIddictDataSeedContributorBase, 
             scopes: new List<string> { OpenIddictConstants.Permissions.Scopes.Profile, OpenIddictConstants.Permissions.Scopes.Email,
                 OpenIddictConstants.Permissions.Scopes.Roles, "STNG" });
 
+        await CreateScopesAsync(new OpenIddictScopeDescriptor
+        {
+            Name = "stng.child", DisplayName = "STNG child device", Resources = { "STNG.Child" }
+        });
+        await CreateOrUpdateApplicationAsync(
+            applicationType: OpenIddictConstants.ApplicationTypes.Native,
+            name: STNG.ChildDevices.ChildDeviceOptions.ClientId,
+            type: OpenIddictConstants.ClientTypes.Public,
+            consentType: OpenIddictConstants.ConsentTypes.Explicit,
+            displayName: "STNG Child Mobile",
+            secret: null,
+            grantTypes: new List<string> { OpenIddictConstants.GrantTypes.DeviceCode, OpenIddictConstants.GrantTypes.RefreshToken },
+            scopes: new List<string> { "stng.child" });
+
         var commonScopes = new List<string> {
             OpenIddictConstants.Permissions.Scopes.Address,
             OpenIddictConstants.Permissions.Scopes.Email,
