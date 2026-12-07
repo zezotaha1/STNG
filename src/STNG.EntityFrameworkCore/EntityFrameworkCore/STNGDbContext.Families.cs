@@ -125,6 +125,10 @@ public partial class STNGDbContext
                 if (ownsTransaction) await transaction!.RollbackAsync(CancellationToken.None);
                 else if (hasSavepoint) await transaction!.RollbackToSavepointAsync(savepoint, CancellationToken.None);
             }
+            if (exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } duplicate &&
+                duplicate.Entries.Any(entry => entry.Entity is STNG.Children.ChildProfile))
+                throw new AbpDbConcurrencyException("The child creation request has already been processed.");
+
             if (hasFamilyChanges && (exception is AbpDbConcurrencyException or DbUpdateConcurrencyException ||
                 exception is SqlException { Number: 2601 or 2627 or 1205 } ||
                 exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 or 1205 } }))

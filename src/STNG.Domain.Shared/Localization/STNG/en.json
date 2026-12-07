@@ -1,6 +1,9 @@
 {
   "Culture": "en",
   "Texts": {
+    "STNG:ChildInvalidDateOfBirth": "Enter a date of birth on or before today.",
+    "STNG:ChildInvalidTransition": "The current child profile status does not allow this change.",
+    "STNG:ChildRequestIdRequired": "A child creation request ID is required.",
     "AppName": "STNG",
     "Menu:Home": "Home",
     "LongWelcomeMessage": "Welcome to the application. This is a startup project based on the ABP framework. For more information visit",

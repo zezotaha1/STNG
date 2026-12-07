@@ -1,6 +1,9 @@
 {
   "culture": "ar",
   "texts": {
+    "STNG:ChildInvalidDateOfBirth": "أدخل تاريخ ميلاد لا يتجاوز تاريخ اليوم.",
+    "STNG:ChildInvalidTransition": "حالة ملف الطفل الحالية لا تسمح بهذا التغيير.",
+    "STNG:ChildRequestIdRequired": "معرّف طلب إنشاء الطفل مطلوب.",
     "AppName": "STNG",
     "Menu:Home": "منزل، بيت",
     "Menu:ContactUs": "اتصل بنا",

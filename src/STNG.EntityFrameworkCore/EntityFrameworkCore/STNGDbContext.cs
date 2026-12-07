@@ -69,6 +69,7 @@ public partial class STNGDbContext :
 
     }
 
+    public DbSet<STNG.Children.ChildProfile> ChildProfiles => Set<STNG.Children.ChildProfile>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -84,6 +85,7 @@ public partial class STNGDbContext :
         builder.ConfigureOpenIddict();
         builder.ConfigureBlobStoring();
         builder.ApplyConfiguration(new ParentConfiguration());
+        builder.ApplyConfiguration(new ChildProfileConfiguration());
         builder.ApplyConfiguration(new EmailVerificationOtpConfiguration());
         builder.ApplyConfiguration(new FileAssetConfiguration());
         builder.ApplyConfiguration(new FileReferenceConfiguration());
