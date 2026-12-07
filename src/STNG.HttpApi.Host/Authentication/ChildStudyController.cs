@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Validation.AspNetCore;
@@ -15,6 +16,8 @@ using Volo.Abp.Domain.Repositories;
 using Volo.Abp.Uow;
 
 namespace STNG.Authentication;
+
+public record CompleteStudy(Guid RevisionId);
 
 public class ChildQuizSubmission
 {
@@ -45,7 +48,7 @@ public class ChildStudyController(ChildSessionManager manager, IRepository<SelfS
                       where grant.ChildId == child.Id && lesson.FamilyId == familyId &&
                           lesson.CurrentRevisionId == revision.Id && lesson.ArchivedAt == null
                       orderby revision.Title, lesson.Id
-                      select new { lessonId = lesson.Id, revisionId = revision.Id, revision.Title };
+                      select new { lessonId = lesson.Id, revisionId = revision.Id, revision.Title, lesson.ClassId, lesson.SubjectId };
         var items = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
             catalog.Skip(page.SkipCount).Take(page.MaxResultCount), token);
         return Ok(items);
@@ -59,6 +62,33 @@ public class ChildStudyController(ChildSessionManager manager, IRepository<SelfS
         if (revision == null) return NotFound();
         return Ok(new { revision.Id, revision.Title, revision.Content, revision.Number,
             questions = revision.Quiz?.Questions.Select(q => new { q.Id, q.Prompt, q.Kind, q.Options, q.Points }) });
+    }
+
+    [ChildDeviceAccess, HttpPost("~/api/child/families/{familyId:guid}/lessons/{lessonId:guid}/completions")]
+    public async Task<IActionResult> CompleteContent(Guid familyId, Guid lessonId, CompleteStudy input,
+        [FromServices] Volo.Abp.EntityFrameworkCore.IDbContextProvider<STNG.EntityFrameworkCore.STNGDbContext> contexts,
+        CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        if (child.FamilyId != familyId) return NotFound();
+        if (input.RevisionId == Guid.Empty) return BadRequest();
+        var db = await contexts.GetDbContextAsync();
+        var key = $"study:{child.Id:N}:{input.RevisionId:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={key}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @r < 0 THROW 51000, 'Study completion lock failed', 1;",token);
+        var revision = await AvailableAsync(child.Id,child.FamilyId,familyId,lessonId,token);
+        if (revision == null) return NotFound();
+        if (revision.Id != input.RevisionId || revision.Quiz != null) return Conflict();
+        var record = await db.LessonStudyRecords.SingleOrDefaultAsync(x => x.ChildId == child.Id && x.RevisionId == revision.Id,token);
+        if (record == null)
+        {
+            record = new LessonStudyRecord(GuidGenerator.Create(),child.Id,revision.Id,Clock.Now);
+            db.LessonStudyRecords.Add(record);
+            await db.SaveChangesAsync(token);
+        }
+        return Ok(new { record.Id, record.RevisionId, record.CompletedAt });
     }
 
     [ChildDeviceAccess, HttpPost("~/api/child/families/{familyId:guid}/lessons/{lessonId:guid}/attempts")]

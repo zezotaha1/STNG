@@ -9,6 +9,8 @@ namespace STNG.Lessons;
 
 public class CreateLessonDto
 {
+    public Guid? ClassId { get; set; }
+    public Guid? SubjectId { get; set; }
     public Guid RequestId { get; set; }
     [Required] public string Title { get; set; } = null!;
 }
@@ -24,6 +26,12 @@ public class SaveLessonDraftDto : LessonMutationDto
     public string Content { get; set; } = "";
 }
 
+public class ClassifyLessonDto : LessonMutationDto
+{
+    public Guid? ClassId { get; set; }
+    public Guid? SubjectId { get; set; }
+}
+
 public class PublishLessonDto : LessonMutationDto
 {
     public Guid RequestId { get; set; }
@@ -33,6 +41,8 @@ public class LessonAuthoringDto : EntityDto<Guid>
 {
     public string Title { get; set; } = null!;
     public string Content { get; set; } = null!;
+    public Guid? ClassId { get; set; }
+    public Guid? SubjectId { get; set; }
     public Guid? CurrentRevisionId { get; set; }
     public string ConcurrencyStamp { get; set; } = null!;
     public bool IsArchived { get; set; }
@@ -48,6 +58,7 @@ public class PublishedLessonDto : EntityDto<Guid>
 
 public interface ILessonAuthoringAppService : IApplicationService
 {
+    Task<LessonAuthoringDto> ClassifyAsync(Guid familyId, Guid lessonId, ClassifyLessonDto input, CancellationToken token);
     Task SetSelfStudyAsync(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, bool available, CancellationToken token);
     Task<LessonAuthoringDto> CreateAsync(Guid familyId, CreateLessonDto input, CancellationToken token);
     Task<LessonAuthoringDto> GetAsync(Guid familyId, Guid lessonId, CancellationToken token);

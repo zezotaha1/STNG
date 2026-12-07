@@ -48,3 +48,36 @@ public class LessonRevisionConfiguration : IEntityTypeConfiguration<LessonRevisi
         b.HasIndex(x => new { x.LessonId, x.PublishedByParentId, x.PublishRequestId }).IsUnique();
     }
 }
+
+internal static class LibraryMetadataConfiguration
+{
+    internal static void ConfigureLibraryMetadata(this ModelBuilder builder)
+    {
+        builder.Entity<LibraryClass>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "LibraryClasses", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.Property(x => x.NormalizedName).HasMaxLength(256);
+            b.HasIndex(x => new { x.FamilyId, x.NormalizedName }).IsUnique();
+            b.HasOne<Family>().WithMany().HasForeignKey(x => x.FamilyId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LibrarySubject>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "LibrarySubjects", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.Property(x => x.NormalizedName).HasMaxLength(256);
+            b.HasIndex(x => new { x.ClassId, x.NormalizedName }).IsUnique();
+            b.HasOne<LibraryClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<Lesson>().HasOne<LibraryClass>().WithMany().HasForeignKey(x => x.ClassId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Lesson>().HasOne<LibrarySubject>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<LessonStudyRecord>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "LessonStudyRecords", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.HasIndex(x => new { x.ChildId, x.RevisionId }).IsUnique();
+            b.HasOne<STNG.Children.ChildProfile>().WithMany().HasForeignKey(x => x.ChildId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<LessonRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+}

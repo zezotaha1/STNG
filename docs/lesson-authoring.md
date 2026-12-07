@@ -7,3 +7,9 @@ Create with POST and a request ID and title. Read the management view at `GET /{
 The migration adds lesson, draft and revision storage. The publication and current-revision update share one transaction. SQL enforces unique revision numbering and scoped request IDs. The application never exposes an operation that updates a published revision.
 
 Run the `LessonPublicationTests` domain test and the `LessonAuthoringApiTests` disposable SQL Server HTTP test. These cover immutable publication, stale drafts, scoped reads and idempotent publication.
+
+## Library delivery notes
+
+The additive AddLibraryClassificationAndStudyRecords migration preserves existing lessons with nullable class and subject. A subject must belong to the selected class in the same family. This increment supports assigning existing classifications. Taxonomy administration has no public endpoint here.
+
+The isolated upgrade from AddMissionAssignmentContent preserved a legacy lesson and created zero completion records. The authoring and assessment HTTP tests passed against disposable SQL Server. Two authenticated completion requests for the same child and publication returned the original receipt and timestamp, persisted one record, left the wallet balance unchanged and created zero reward requests. Coverage also includes access withdrawal by archive, cross-family denial, invalid classification and rejection of quiz completion through the reading endpoint.

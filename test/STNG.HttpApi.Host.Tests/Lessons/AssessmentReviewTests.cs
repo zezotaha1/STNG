@@ -120,6 +120,54 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("modelAnswer", out _));
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("rubric", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, $"/api/child/families/{second.Id}/lessons/{lessonId}/study")).StatusCode);
+        var grade = new LibraryClass(Guid.NewGuid(),family.Id,"Grade 3");
+        var otherGrade = new LibraryClass(Guid.NewGuid(),second.Id,"Grade 3");
+        var subject = new LibrarySubject(Guid.NewGuid(),grade.Id,"Reading");
+        await host.InUnitAsync(async sp =>
+        {
+            var classes = sp.GetRequiredService<IRepository<LibraryClass,Guid>>();
+            await classes.InsertAsync(grade,autoSave:true);
+            await classes.InsertAsync(otherGrade,autoSave:true);
+            await sp.GetRequiredService<IRepository<LibrarySubject,Guid>>().InsertAsync(subject,autoSave:true);
+        });
+        var reading = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,lessons,
+            new CreateLessonDto { RequestId = Guid.NewGuid(), Title = "Reading", ClassId = grade.Id, SubjectId = subject.Id }));
+        Assert.Equal(subject.Id,reading.GetProperty("subjectId").GetGuid());
+        var readingId = reading.GetProperty("id").GetGuid();
+        var readingRoute = $"{lessons}/{readingId}";
+        var classify = new ClassifyLessonDto { SubjectId = subject.Id, ConcurrencyStamp = reading.GetProperty("concurrencyStamp").GetString()! };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,(await api.SendAsync(owner,HttpMethod.Put,readingRoute + "/classification",classify)).StatusCode);
+        classify.ClassId = otherGrade.Id;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,(await api.SendAsync(owner,HttpMethod.Put,readingRoute + "/classification",classify)).StatusCode);
+        classify.ClassId = grade.Id;
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Put,readingRoute + "/classification",classify)).StatusCode);
+        reading = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Put,readingRoute + "/draft",
+            new SaveLessonDraftDto { Title = "Reading", Content = "Read this page.", ConcurrencyStamp = classify.ConcurrencyStamp }));
+        var publication = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,readingRoute + "/publish",
+            new PublishLessonDto { RequestId = Guid.NewGuid(), ConcurrencyStamp = reading.GetProperty("concurrencyStamp").GetString()! }));
+        var completion = new { revisionId = publication.GetProperty("id").GetGuid() };
+        var completeReading = $"/api/child/families/{family.Id}/lessons/{readingId}/completions";
+        Assert.Equal(HttpStatusCode.NotFound,(await ChildRequest(HttpMethod.Post,completeReading,completion)).StatusCode);
+        (await api.SendAsync(owner,HttpMethod.Put,$"{readingRoute}/revisions/{completion.revisionId}/self-study/{child.Id}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,completeReading,new { revisionId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await ChildRequest(HttpMethod.Post,study + "/completions",new { revisionId })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await ChildRequest(HttpMethod.Post,$"/api/child/families/{second.Id}/lessons/{readingId}/completions",completion)).StatusCode);
+        var beforeReading = await Balance();
+        var studyReceipt = await SuccessAsync(await ChildRequest(HttpMethod.Post,completeReading,completion));
+        var replay = await SuccessAsync(await ChildRequest(HttpMethod.Post,completeReading,completion));
+        Assert.Equal(studyReceipt.GetProperty("id").GetGuid(),replay.GetProperty("id").GetGuid());
+        Assert.Equal(studyReceipt.GetProperty("completedAt").GetDateTime(),replay.GetProperty("completedAt").GetDateTime());
+        Assert.Equal(beforeReading,await Balance());
+        await host.InUnitAsync(async sp =>
+        {
+            Assert.Single(await sp.GetRequiredService<IRepository<LessonStudyRecord,Guid>>()
+                .GetListAsync(r => r.ChildId == child.Id && r.RevisionId == completion.revisionId));
+            Assert.Equal(0,await sp.GetRequiredService<IRepository<STNG.Missions.MissionRewardRequest,Guid>>().GetCountAsync());
+        });
+        reading = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,readingRoute));
+        (await api.SendAsync(owner,HttpMethod.Post,readingRoute + "/archive",new LessonMutationDto
+            { ConcurrencyStamp = reading.GetProperty("concurrencyStamp").GetString()! })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound,(await ChildRequest(HttpMethod.Post,completeReading,completion)).StatusCode);
         var parentMissions = $"/api/families/{family.Id}/children/{child.Id}/missions";
         var schedule = host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<STNG.Missions.RewardExpiryOptions>>();
         schedule.CurrentValue.Windows.Add(new STNG.Missions.RewardEarningWindow

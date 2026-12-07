@@ -7,6 +7,8 @@ namespace STNG.Lessons;
 public class Lesson : AuditedAggregateRoot<Guid>
 {
     public Guid FamilyId { get; private set; }
+    public Guid? ClassId { get; private set; }
+    public Guid? SubjectId { get; private set; }
     public Guid AuthorParentId { get; private set; }
     public Guid CreationRequestId { get; private set; }
     public LessonDraft Draft { get; private set; } = null!;
@@ -24,6 +26,15 @@ public class Lesson : AuditedAggregateRoot<Guid>
         AuthorParentId = authorParentId;
         CreationRequestId = requestId;
         Draft = new LessonDraft(title);
+    }
+
+    public void Classify(LibraryClass? grade, LibrarySubject? subject)
+    {
+        EnsureEditable();
+        if ((grade != null && grade.FamilyId != FamilyId) || (subject != null && subject.ClassId != grade?.Id))
+            throw new BusinessException("STNG.Library:1003");
+        ClassId = grade?.Id;
+        SubjectId = subject?.Id;
     }
 
     public void SaveDraft(string title, string content)
