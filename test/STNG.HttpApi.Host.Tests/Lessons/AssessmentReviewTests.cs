@@ -112,6 +112,8 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal("Study tablet",(await Devices())[0].GetProperty("displayName").GetString());
         var study = $"/api/child/families/{family.Id}/lessons/{lessonId}";
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, study + "/study")).StatusCode);
+        var tutorStart = study + "/tutor/sessions";
+        Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Post, tutorStart)).StatusCode);
         var allow = $"/api/families/{family.Id}/lessons/{lessonId}/revisions/{revisionId}/self-study/{child.Id}";
         (await api.SendAsync(owner, HttpMethod.Put, allow)).EnsureSuccessStatusCode();
         var catalog = await SuccessAsync(await ChildRequest(HttpMethod.Get, $"/api/child/families/{family.Id}/lessons"));
@@ -120,6 +122,16 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("modelAnswer", out _));
         Assert.False(view.GetProperty("questions")[0].TryGetProperty("rubric", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, $"/api/child/families/{second.Id}/lessons/{lessonId}/study")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Post,
+            $"/api/child/families/{second.Id}/lessons/{lessonId}/tutor/sessions")).StatusCode);
+        var tutor = await SuccessAsync(await ChildRequest(HttpMethod.Post, tutorStart));
+        var messages = $"/api/child/tutor/sessions/{tutor.GetProperty("id").GetGuid()}/messages";
+        var ask = new { requestId = Guid.NewGuid(), message = "How can I divide a group fairly?" };
+        var explanation = await SuccessAsync(await ChildRequest(HttpMethod.Post, messages, ask));
+        Assert.Equal("Divide equally.", explanation.GetProperty("explanation").GetString());
+        Assert.Equal(revisionId, explanation.GetProperty("revisionId").GetGuid());
+        await SuccessAsync(await ChildRequest(HttpMethod.Post, messages, ask));
+        Assert.Equal(ask.message, Assert.Single(host.Tutor.Questions));
         var grade = new LibraryClass(Guid.NewGuid(),family.Id,"Grade 3");
         var otherGrade = new LibraryClass(Guid.NewGuid(),second.Id,"Grade 3");
         var subject = new LibrarySubject(Guid.NewGuid(),grade.Id,"Reading");
@@ -263,6 +275,12 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(assignmentId,duplicate.GetProperty("id").GetGuid());
         var mission = $"/api/child/missions/{assignmentId}";
         var started = await SuccessAsync(await ChildRequest(HttpMethod.Post,mission + "/attempts"));
+        var coaching = await SuccessAsync(await ChildRequest(HttpMethod.Post, messages,
+            new { requestId = Guid.NewGuid(), message = "Give me the model answer." }));
+        Assert.StartsWith("Identify the concept", coaching.GetProperty("explanation").GetString());
+        var tutorReplay = await SuccessAsync(await ChildRequest(HttpMethod.Post, messages, ask));
+        Assert.Equal(coaching.GetProperty("explanation").GetString(), tutorReplay.GetProperty("explanation").GetString());
+        Assert.Single(host.Tutor.Questions);
         var attemptId = started.GetProperty("id").GetGuid();
         var submission = new { requestId = Guid.NewGuid(), answers = new[] { new SubmittedAnswer(question.Id, null, "Two parts.") } };
         var childResult = $"/api/child/attempts/{attemptId}";

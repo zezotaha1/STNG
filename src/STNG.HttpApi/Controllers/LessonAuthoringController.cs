@@ -45,6 +45,17 @@ public class LessonAuthoringController(ILessonAuthoringAppService lessons) : STN
     [HttpDelete("{lessonId:guid}/revisions/{revisionId:guid}/self-study/{childId:guid}")]
     public Task WithdrawStudy(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, CancellationToken token)
         => lessons.SetSelfStudyAsync(familyId, lessonId, revisionId, childId, false, token);
+    [HttpPost("{lessonId:guid}/question-generations")]
+    public async Task<IActionResult> Generate(Guid familyId, Guid lessonId, RequestQuestionsDto input, CancellationToken token)
+        => Accepted(await lessons.RequestQuestionsAsync(familyId, lessonId, input, token));
+
+    [HttpGet("{lessonId:guid}/question-generations/{generationId:guid}")]
+    public Task<QuestionGenerationDto> Review(Guid familyId, Guid lessonId, Guid generationId, CancellationToken token)
+        => lessons.ReviewQuestionsAsync(familyId, lessonId, generationId, token);
+
+    [HttpPost("{lessonId:guid}/question-generations/{generationId:guid}/accept")]
+    public Task<QuestionGenerationDto> Accept(Guid familyId, Guid lessonId, Guid generationId, AcceptQuestionsDto input, CancellationToken token)
+        => lessons.AcceptQuestionsAsync(familyId, lessonId, generationId, input, token);
     [HttpPost("{lessonId:guid}/archive")]
     public Task Archive(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token) =>
         lessons.ArchiveAsync(familyId, lessonId, input, token);

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using STNG.Assessments;
+using STNG.Lessons;
 using Volo.Abp.BackgroundJobs;
 using Xunit;
 
@@ -13,6 +14,7 @@ namespace STNG;
 
 public sealed class AssessmentGradingFixture : AuthenticationHostFixture
 {
+    public RecordingTutor Tutor { get; } = new();
     public TestEssayGrader Grader { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -25,6 +27,8 @@ public sealed class AssessmentGradingFixture : AuthenticationHostFixture
 
             services.AddSingleton<RetryOnceRewardExpiry>();
             services.AddSingleton<STNG.Missions.IFamilyRewardExpiry>(sp => sp.GetRequiredService<RetryOnceRewardExpiry>());
+            services.Configure<LessonTutorOptions>(o => { o.MaximumMessagesPerSession = 8; o.SessionLifetime = TimeSpan.FromHours(1); });
+            services.AddSingleton<ILessonTutorProvider>(Tutor);
             services.AddSingleton<IEssayGrader>(Grader);
         });
     }
@@ -57,3 +61,14 @@ public sealed class TestEssayGrader : IEssayGrader
 
 [CollectionDefinition("Assessment grading host", DisableParallelization = true)]
 public class AssessmentGradingCollection : ICollectionFixture<AssessmentGradingFixture> { }
+
+public sealed class RecordingTutor : ILessonTutorProvider
+{
+    public List<string> Questions { get; } = new();
+    public Task<int?> SelectPassageAsync(IReadOnlyList<string> passages, string question, CancellationToken token)
+    {
+        Assert.Equal("Divide equally.", Assert.Single(passages));
+        Questions.Add(question);
+        return Task.FromResult<int?>(0);
+    }
+}

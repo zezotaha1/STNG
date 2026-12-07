@@ -1,6 +1,12 @@
 {
   "Culture": "en",
   "Texts": {
+    "Permission:Library.ImportPdf": "Import family lesson PDFs",
+    "STNG:InvalidPdfImport": "Check the PDF source and proposed lesson sections.",
+    "STNG:StalePdfImport": "The import has changed. Reload the review before applying changes.",
+    "Permission:Library.GenerateQuestions": "Generate and review questions for your own family lessons",
+    "STNG:StaleQuestionGeneration": "This draft has changed. Generate suggestions from its current version.",
+    "STNG:InvalidQuestionGeneration": "Check the question request and select questions from an available review.",
     "Permission:Library": "Family library",
     "Permission:Library.Author": "Author family lessons",
     "Permission:Library.Publish": "Publish own family lessons",

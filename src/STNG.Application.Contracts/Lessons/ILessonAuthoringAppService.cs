@@ -59,6 +59,9 @@ public class PublishedLessonDto : EntityDto<Guid>
 public interface ILessonAuthoringAppService : IApplicationService
 {
     Task<LessonAuthoringDto> ClassifyAsync(Guid familyId, Guid lessonId, ClassifyLessonDto input, CancellationToken token);
+    Task<QuestionGenerationDto> RequestQuestionsAsync(Guid familyId, Guid lessonId, RequestQuestionsDto input, CancellationToken token);
+    Task<QuestionGenerationDto> ReviewQuestionsAsync(Guid familyId, Guid lessonId, Guid generationId, CancellationToken token);
+    Task<QuestionGenerationDto> AcceptQuestionsAsync(Guid familyId, Guid lessonId, Guid generationId, AcceptQuestionsDto input, CancellationToken token);
     Task SetSelfStudyAsync(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, bool available, CancellationToken token);
     Task<LessonAuthoringDto> CreateAsync(Guid familyId, CreateLessonDto input, CancellationToken token);
     Task<LessonAuthoringDto> GetAsync(Guid familyId, Guid lessonId, CancellationToken token);

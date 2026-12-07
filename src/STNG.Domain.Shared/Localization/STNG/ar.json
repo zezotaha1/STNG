@@ -1,6 +1,12 @@
 {
   "culture": "ar",
   "texts": {
+    "Permission:Library.ImportPdf": "استيراد ملفات الدروس للأسرة",
+    "STNG:InvalidPdfImport": "راجع مصدر الملف وأقسام الدرس المقترحة.",
+    "STNG:StalePdfImport": "تغيرت المراجعة. أعد تحميلها قبل تطبيق التعديلات.",
+    "Permission:Library.GenerateQuestions": "توليد ومراجعة أسئلة لدروسك في الأسرة",
+    "STNG:StaleQuestionGeneration": "تغيرت المسودة. اطلب اقتراحات من النسخة الحالية.",
+    "STNG:InvalidQuestionGeneration": "تحقق من الطلب واختر أسئلة من اقتراحات متاحة للمراجعة.",
     "Permission:Library": "مكتبة الأسرة",
     "Permission:Library.Author": "تأليف دروس الأسرة",
     "Permission:Library.Publish": "نشر دروسك في الأسرة",

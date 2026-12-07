@@ -51,3 +51,14 @@ An Owner or Admin reads GET /api/families/{familyId}/children/{childId}/usage/pe
 The paired device pulls GET /api/child/usage/permits/{permitId} on reconnect. If the child chooses to finish or a parent has requested a stop, stop local usage of that permit and persist its retirement across restart before sending POST /api/child/usage/permits/{permitId}/end with fresh device proof. Both actions are bound to the owning device. Retry the same permit after a lost response. A 200 with endedByDevice records surrender of the server permit. An expired permit returns expired, and a previously closed permit can return closed. A 404 indicates the permit is outside the caller's scope.
 
 Offline, local usage still expires at endsAt. Until surrender, expiry or verified closure, a pending stop leaves the permit active and blocks competing devices. Surrender ends the server permit and keeps its outstanding reservation. Send the original usage report through the existing durable delivery flow. Only settlement determines the actual debit. Parents can read the original permit's usage state alongside its accounting fields on the settlement route. Server acknowledgements do not attest to OS enforcement or the accuracy of offline measurements.
+
+
+## AI authoring and child Tutor
+
+| Action | Flutter contract |
+| --- | --- |
+| PDF to drafts | Under the family library, POST a ready file to /pdf-imports, retain the operation ID from 202 and GET the review. PUT reviewed sections with the current version. POST /accept with explicitly selected indexes. Returned lesson IDs open drafts for adult review and separate publication. [PDF contract](pdf-lesson-drafting.md) |
+| Suggest quiz questions | POST to the family lesson’s /question-generations, retain the operation ID and GET its candidates. POST /accept with selected IDs and the required passing threshold for a first quiz. On 409 reload the draft before requesting new suggestions. [Question contract](lesson-question-suggestions.md) |
+| Coach a paired child | POST to the accessible lesson’s /tutor/sessions, then POST requestId and message to /api/child/tutor/sessions/{sessionId}/messages with fresh device proof. Keep the request ID on retry. An open quiz receives general coaching. [Tutor contract](child-lesson-tutor.md) |
+
+These routes use synthetic providers in local verification. Production provider selection, PDF extraction, Tutor retention and real-device offline checks remain open.

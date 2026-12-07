@@ -29,6 +29,10 @@ public class STNGHttpApiModule : AbpModule
         Configure<AbpExceptionHttpStatusCodeOptions>(options =>
         {
             options.Map("STNG:LessonContentRequired", HttpStatusCode.UnprocessableEntity);
+            options.Map("STNG:InvalidPdfImport", HttpStatusCode.UnprocessableEntity);
+            options.Map("STNG:StalePdfImport", HttpStatusCode.Conflict);
+            options.Map("STNG:StaleQuestionGeneration", HttpStatusCode.Conflict);
+            options.Map("STNG:InvalidQuestionGeneration", HttpStatusCode.UnprocessableEntity);
             options.Map("STNG:LessonArchived", HttpStatusCode.Conflict);
             options.Map("STNG.Library:1003", HttpStatusCode.UnprocessableEntity);
             options.Map("STNG:LessonRequestRequired", HttpStatusCode.BadRequest);

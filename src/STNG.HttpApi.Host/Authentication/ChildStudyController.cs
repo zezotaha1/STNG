@@ -30,7 +30,7 @@ public class ChildQuizSubmission
 public class ChildStudyController(ChildSessionManager manager, IRepository<SelfStudyAccess, Guid> access,
     IRepository<Lesson, Guid> lessons, IRepository<LessonRevision, Guid> revisions,
     IRepository<LessonAttempt, Guid> attempts, AssessmentSubmissionService submissions,
-    IRepository<STNG.Missions.ChildMissionAssignment, Guid> assignments) : DeviceAuthenticatedController(manager)
+    IRepository<STNG.Missions.ChildMissionAssignment, Guid> assignments, PublishedChildLessons published) : DeviceAuthenticatedController(manager)
 {
     [ChildDeviceAccess, HttpGet("~/api/child/families/{familyId:guid}/lessons")]
     public async Task<IActionResult> Catalog(Guid familyId, [FromQuery] Volo.Abp.Application.Dtos.PagedResultRequestDto page, CancellationToken token)
@@ -136,8 +136,7 @@ public class ChildStudyController(ChildSessionManager manager, IRepository<SelfS
     private async Task<LessonRevision?> AvailableAsync(Guid childId, Guid actualFamily, Guid requestedFamily, Guid lessonId, CancellationToken token)
     {
         if (actualFamily != requestedFamily) return null;
-        var lesson = await lessons.FindAsync(l => l.Id == lessonId && l.FamilyId == actualFamily && l.ArchivedAt == null, cancellationToken: token);
-        if (lesson?.CurrentRevisionId is not Guid id || !await access.AnyAsync(a => a.ChildId == childId && a.RevisionId == id, token)) return null;
+        if (await published.CurrentRevisionAsync(childId,actualFamily,lessonId,token) is not Guid id) return null;
         return await revisions.GetAsync(id, cancellationToken: token);
     }
 
