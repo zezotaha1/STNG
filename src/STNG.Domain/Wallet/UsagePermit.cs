@@ -60,6 +60,24 @@ public class UsagePermit : Entity<Guid>
         SettledMinutes = used;
         Active = false;
     }
+    public DateTime? TerminationRequestedAt { get; private set; }
+    public Guid? TerminationRequestedByParentId { get; private set; }
+    public DateTime? EndedByDeviceAt { get; private set; }
+
+    public void RequestTermination(Guid parentId, DateTime now)
+    {
+        if (!Active || now >= EndsAt || TerminationRequestedAt.HasValue) return;
+        TerminationRequestedAt = now;
+        TerminationRequestedByParentId = parentId;
+    }
+
+    public void EndByDevice(DateTime now)
+    {
+        if (!Active || now >= EndsAt) return;
+        EndedByDeviceAt = now;
+        Active = false;
+    }
+
     public bool Active { get; private set; }
     private UsagePermit() { }
     public UsagePermit(Guid id, Guid family, Guid child, Guid device, Guid request, int requested, DateTime start, DateTime end) : base(id)

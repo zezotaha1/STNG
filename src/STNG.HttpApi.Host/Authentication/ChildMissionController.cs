@@ -31,6 +31,27 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
     private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
         await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
 
+    [ChildDeviceAccess,HttpGet("~/api/child/usage/permits/{permitId:guid}")]
+    public async Task<IActionResult> GetPermit(Guid permitId,[FromServices] IRepository<STNG.Wallet.UsagePermit,Guid> permits,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var (child,session) = current.Value;
+        var permit = await permits.FindAsync(p => p.Id == permitId && p.FamilyId == child.FamilyId &&
+            p.ChildId == child.Id && p.DeviceId == session.DeviceId,cancellationToken:token);
+        return permit == null ? NotFound() : Ok(STNG.EntityFrameworkCore.WalletStore.Status(permit,Clock.Now));
+    }
+
+    [ChildDeviceAccess,HttpPost("~/api/child/usage/permits/{permitId:guid}/end")]
+    public async Task<IActionResult> EndPermit(Guid permitId,[FromServices] STNG.EntityFrameworkCore.WalletStore wallet,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var (child,session) = current.Value;
+        var result = await wallet.EndByDeviceAsync(child.FamilyId,child.Id,session.DeviceId,permitId,token);
+        return result == null ? NotFound() : Ok(result);
+    }
+
     [ChildDeviceAccess,HttpPost("~/api/child/usage/permits/{permitId:guid}/reports")]
     public async Task<IActionResult> Report(Guid permitId,SubmitUsageReport input,[FromServices] STNG.EntityFrameworkCore.WalletStore wallet,CancellationToken token)
     {

@@ -1494,6 +1494,9 @@ namespace STNG.Migrations
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("EndedByDeviceAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("EndsAt")
                         .HasColumnType("datetime2");
 
@@ -1528,6 +1531,12 @@ namespace STNG.Migrations
                         .HasColumnType("int");
 
                     b.Property<Guid?>("SubmittedReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("TerminationRequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("TerminationRequestedByParentId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
