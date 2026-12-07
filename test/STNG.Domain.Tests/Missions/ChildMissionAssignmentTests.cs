@@ -58,7 +58,7 @@ public class ChildMissionAssignmentTests
     public void Recompletion_restores_only_the_unspent_unexpired_original_reward(bool approval)
     {
         var assignment = new ChildMissionAssignment(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
-            Guid.NewGuid(), MissionCondition.ChildDeclaration, null, null, 12, approval);
+            Guid.NewGuid(), MissionCondition.ChildDeclaration, null, null, 12, approval, "Read", "Read a chapter.");
         var now = DateTime.UtcNow;
         var expiry = now.AddHours(1);
         var parent = Guid.NewGuid();
@@ -89,5 +89,5 @@ public class ChildMissionAssignmentTests
     }
 
     private static ChildMissionAssignment Create(MissionCondition condition, Guid? revision) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), condition, revision, revision.HasValue ? 75m : null);
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), condition, revision, revision.HasValue ? 75m : null, title: "Read", instructions: "Read a chapter.");
 }

@@ -17,7 +17,11 @@ internal static class MissionConfiguration
             b.ConfigureByConvention();
             b.HasOne<ChildProfile>().WithMany().HasForeignKey(a => a.ChildId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<LessonRevision>().WithMany().HasForeignKey(a => a.LessonRevisionId).OnDelete(DeleteBehavior.Restrict);
-            b.HasIndex(a => new { a.FamilyId, a.ChildId, a.MissionRevisionId }).IsUnique();
+            // Preserve the original request-key column and its existing unique index.
+            b.Property(a => a.CreationRequestId).HasColumnName("MissionRevisionId");
+            b.Property(a => a.Title).HasMaxLength(ChildMissionAssignment.MaxTitleLength);
+            b.Property(a => a.Instructions).HasMaxLength(ChildMissionAssignment.MaxInstructionsLength);
+            b.HasIndex(a => new { a.FamilyId, a.ChildId, a.CreationRequestId }).IsUnique();
             b.Property(a => a.PassingPercentage).HasConversion<string>();
         });
         builder.Entity<LessonAttempt>().HasOne<ChildMissionAssignment>().WithMany()

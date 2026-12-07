@@ -127,8 +127,16 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             FamilyId = family.Id, Start = host.Clock.Now.AddDays(-1), End = host.Clock.Now.AddDays(1),
             ExpiresAt = host.Clock.Now.AddDays(2)
         });
-        var automatic = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentMissions,
-            new { requestId = Guid.NewGuid(), condition = 0, fixedRewardMinutes = 9 }));
+        var simple = new { requestId = Guid.NewGuid(), condition = 0, fixedRewardMinutes = 9, title = "  Sort books  ", instructions = "Put books on the shelf." };
+        Assert.Equal(HttpStatusCode.BadRequest,(await api.SendAsync(owner,HttpMethod.Post,parentMissions,simple with { instructions = " " })).StatusCode);
+        var creates = await Task.WhenAll(api.SendAsync(owner,HttpMethod.Post,parentMissions,simple),api.SendAsync(owner,HttpMethod.Post,parentMissions,simple));
+        var automatic = await SuccessAsync(creates[0]);
+        Assert.Equal(automatic.GetProperty("id").GetGuid(),(await SuccessAsync(creates[1])).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict,(await api.SendAsync(owner,HttpMethod.Post,parentMissions,simple with { title = "Changed" })).StatusCode);
+        var assigned = (await SuccessAsync(await ChildRequest(HttpMethod.Get,"/api/child/missions"))).EnumerateArray()
+            .Single(row => row.GetProperty("id").GetGuid() == automatic.GetProperty("id").GetGuid());
+        Assert.Equal("Sort books",assigned.GetProperty("title").GetString());
+        Assert.Equal(simple.instructions,assigned.GetProperty("instructions").GetString());
         var automaticId = automatic.GetProperty("id").GetGuid();
         var autoComplete = new { requestId = Guid.NewGuid(), expectedVersion = 0 };
         var automaticRoute = $"/api/child/missions/{automaticId}/complete";
@@ -155,7 +163,7 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         await host.InUnitAsync(async sp =>
         {
             var assignment = new STNG.Missions.ChildMissionAssignment(Guid.NewGuid(),family.Id,child.Id,Guid.NewGuid(),
-                STNG.Missions.MissionCondition.ChildDeclaration,null,null,6);
+                STNG.Missions.MissionCondition.ChildDeclaration,null,null,6,title: "Read",instructions: "Read a chapter.");
             var request = assignment.Complete(workerRequest,Guid.NewGuid(),0,null,null);
             await sp.GetRequiredService<IRepository<STNG.Missions.ChildMissionAssignment,Guid>>().InsertAsync(assignment);
             await sp.GetRequiredService<IRepository<STNG.Missions.MissionRewardRequest,Guid>>().InsertAsync(request);

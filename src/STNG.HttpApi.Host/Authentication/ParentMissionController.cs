@@ -16,7 +16,7 @@ using Volo.Abp.Users;
 
 namespace STNG.Authentication;
 
-public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage, int FixedRewardMinutes = 0, bool RequiresParentRewardApproval = false);
+public record AssignMission(Guid RequestId, MissionCondition Condition, Guid? LessonRevisionId, decimal? PassingPercentage, int FixedRewardMinutes = 0, bool RequiresParentRewardApproval = false, string? Title = null, string? Instructions = null);
 public record WalletAdjustment(Guid RequestId, int Minutes, string Reason);
 public record MissionVersion(int ExpectedVersion);
 
@@ -97,16 +97,24 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(Guid familyId, Guid childId, AssignMission input, CancellationToken token)
+    public async Task<IActionResult> Create(Guid familyId, Guid childId, AssignMission input,
+        [FromServices] Volo.Abp.EntityFrameworkCore.IDbContextProvider<STNG.EntityFrameworkCore.STNGDbContext> contexts, CancellationToken token)
     {
         var denied = await Check(familyId,childId,token);
         if (denied != null) return denied;
         if (input.RequestId == Guid.Empty) return BadRequest();
+        var title = input.Title?.Trim();
+        var instructions = input.Instructions?.Trim();
+        var db = await contexts.GetDbContextAsync();
+        var key = $"mission-create:{familyId:N}:{childId:N}:{input.RequestId:N}";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource={key}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @r < 0 THROW 51000, 'Mission creation lock failed', 1;",token);
         var existing = await assignments.FindAsync(a => a.ChildId == childId && a.FamilyId == familyId &&
-            a.MissionRevisionId == input.RequestId,cancellationToken:token);
-        if (existing != null) return existing.Condition == input.Condition && existing.LessonRevisionId == input.LessonRevisionId &&
+            a.CreationRequestId == input.RequestId,cancellationToken:token);
+        if (existing != null) return existing.Title == title && existing.Instructions == instructions && existing.Condition == input.Condition && existing.LessonRevisionId == input.LessonRevisionId &&
             existing.PassingPercentage == input.PassingPercentage && existing.FixedRewardMinutes == input.FixedRewardMinutes &&
             existing.RequiresParentRewardApproval == input.RequiresParentRewardApproval ? Ok(new { existing.Id }) : Conflict();
+        if (!ChildMissionAssignment.IsValidContent(input.Condition,title,instructions)) return BadRequest();
         if (input.LessonRevisionId.HasValue)
         {
             var revision = await revisions.FindAsync(input.LessonRevisionId.Value,cancellationToken:token);
@@ -114,7 +122,7 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
                 l.FamilyId == familyId && l.CurrentRevisionId == revision.Id && l.ArchivedAt == null,token)) return NotFound();
         }
         var assignment = new ChildMissionAssignment(GuidGenerator.Create(),familyId,childId,input.RequestId,
-            input.Condition,input.LessonRevisionId,input.PassingPercentage,input.FixedRewardMinutes,input.RequiresParentRewardApproval);
+            input.Condition,input.LessonRevisionId,input.PassingPercentage,input.FixedRewardMinutes,input.RequiresParentRewardApproval,title,instructions);
         await assignments.InsertAsync(assignment,autoSave:true,cancellationToken:token);
         return Ok(new { assignment.Id });
     }
