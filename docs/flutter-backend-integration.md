@@ -57,7 +57,7 @@ Offline, local usage still expires at endsAt. Until surrender, expiry or verifie
 
 | Action | Flutter contract |
 | --- | --- |
-| PDF to drafts | Under the family library, POST a ready file to /pdf-imports, retain the operation ID from 202 and GET the review. PUT reviewed sections with the current version. POST /accept with explicitly selected indexes. Returned lesson IDs open drafts for adult review and separate publication. [PDF contract](pdf-lesson-drafting.md) |
+| PDF to drafts | With the parent bearer token and STNG.Files.Upload, POST multipart/form-data to /api/files (file part named file, PDF filename, application/pdf). A 200 returns the Ready asset. POST its id as fileId with a stable requestId to /api/families/{familyId}/library/pdf-imports. Retain the operation ID from 202 and GET the review. PUT reviewed sections with the current version. POST /accept with explicitly selected indexes. Returned lesson IDs open drafts for adult review and separate publication. [PDF contract](pdf-lesson-drafting.md) |
 | Suggest quiz questions | POST to the family lesson’s /question-generations, retain the operation ID and GET its candidates. POST /accept with selected IDs and the required passing threshold for a first quiz. On 409 reload the draft before requesting new suggestions. [Question contract](lesson-question-suggestions.md) |
 | Coach a paired child | POST to the accessible lesson’s /tutor/sessions, then POST requestId and message to /api/child/tutor/sessions/{sessionId}/messages with fresh device proof. Keep the request ID on retry. An open quiz receives general coaching. [Tutor contract](child-lesson-tutor.md) |
 
