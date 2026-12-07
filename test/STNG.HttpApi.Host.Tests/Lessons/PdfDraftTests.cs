@@ -37,12 +37,14 @@ public class PdfDraftFixture : AuthenticationHostFixture
 public class SyntheticPdfProvider : IPdfLessonDraftProvider
 {
     public int Calls;
-    public Task<IReadOnlyList<PdfLessonSection>> ProposeAsync(Stream pdf,int? count,CancellationToken token)
+    public Task<IReadOnlyList<PdfLessonSection>> ProposeAsync(IReadOnlyList<PdfTextPage> pages,int? count,CancellationToken token)
     {
-        using var reader = new StreamReader(pdf,Encoding.ASCII,leaveOpen:true);
-        Assert.Contains("/Type /Page",reader.ReadToEnd());
+        Assert.Equal(2,pages.Count);
+        Assert.Equal(new PdfTextPage(1,"Rain fills rivers."),pages[0]);
+        Assert.Equal(new PdfTextPage(2,"\u0645\u0627\u0621 \u0628\u0627\u0631\u062f"),pages[1]);
         Interlocked.Increment(ref Calls);
-        return Task.FromResult<IReadOnlyList<PdfLessonSection>>([new("Parts","First draft",1,1),new("Halves","Second draft",1,1)]);
+        return Task.FromResult<IReadOnlyList<PdfLessonSection>>(pages.Select(p => new PdfLessonSection(
+            $"Page {p.Number}",p.Text,p.Number,p.Number)).ToList());
     }
 }
 
@@ -78,18 +80,26 @@ public class PdfDraftTests(PdfDraftFixture host)
         var family = await api.CreateAsync(owner);
         var other = await api.ParentAsync();
         var otherFamily = await api.CreateAsync(other);
-        var fileId = Guid.NewGuid();
-        await host.InUnitAsync(async sp =>
+        async Task<Guid> StoreReadyPdf(byte[] bytes)
         {
-            var bytes = SamplePdf();
-            var key = fileId.ToString("N");
-            var file = new FileAsset(fileId,null,"sample.pdf",key,"files","application/pdf",".pdf",bytes.Length,owner.UserId,owner.UserId);
-            file.BeginValidation();
-            file.BeginProcessing("sample.pdf","application/pdf",".pdf",bytes.Length);
-            file.MarkReady(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
-            await sp.GetRequiredService<IFileStorage>().SaveAsync(key,new MemoryStream(bytes));
-            await sp.GetRequiredService<IRepository<FileAsset,Guid>>().InsertAsync(file);
-        });
+            var fileId = Guid.NewGuid();
+            await host.InUnitAsync(async sp =>
+            {
+                var key = fileId.ToString("N");
+                var file = new FileAsset(fileId,null,"sample.pdf",key,"files","application/pdf",".pdf",bytes.Length,owner.UserId,owner.UserId);
+                file.BeginValidation();
+                file.BeginProcessing("sample.pdf","application/pdf",".pdf",bytes.Length);
+                file.MarkReady(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+                await sp.GetRequiredService<IFileStorage>().SaveAsync(key,new MemoryStream(bytes));
+                await sp.GetRequiredService<IRepository<FileAsset,Guid>>().InsertAsync(file);
+            });
+            return fileId;
+        }
+
+        using var resource = typeof(PdfDraftTests).Assembly.GetManifestResourceStream("SyntheticWater.pdf")!;
+        using var buffer = new MemoryStream();
+        resource.CopyTo(buffer);
+        var fileId = await StoreReadyPdf(buffer.ToArray());
         string Route(Guid id) => $"/api/families/{id}/library/pdf-imports";
         var input = new StartPdfImportDto(Guid.NewGuid(),fileId,2);
         Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(other,HttpMethod.Post,Route(otherFamily.Id),input)).StatusCode);
@@ -109,8 +119,29 @@ public class PdfDraftTests(PdfDraftFixture host)
             if (review.Sections != null) break;
             await Task.Delay(250,deadline.Token);
         }
+        var blankFile = await StoreReadyPdf(SamplePdf());
+        var unsupported = new StartPdfImportDto(Guid.NewGuid(),blankFile,1);
+        var blankStart = await api.SendAsync(owner,HttpMethod.Post,Route(family.Id),unsupported);
+        Assert.Equal(HttpStatusCode.Accepted,blankStart.StatusCode);
+        var blankId = (await blankStart.Content.ReadFromJsonAsync<PdfImportDto>())!.Id;
+        var blankPath = $"{Route(family.Id)}/{blankId}";
+        PdfImportDto blank;
+        using var blankDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        do
+        {
+            var response = await api.SendAsync(owner,HttpMethod.Get,blankPath);
+            response.EnsureSuccessStatusCode();
+            blank = (await response.Content.ReadFromJsonAsync<PdfImportDto>())!;
+            if (blank.ExtractionFailure == null) await Task.Delay(250,blankDeadline.Token);
+        } while (blank.ExtractionFailure == null);
+        Assert.Equal("MissingTextLayer",blank.ExtractionFailure);
+        Assert.Null(blank.Sections);
+        Assert.Null(blank.DraftIds);
+        Assert.Equal(HttpStatusCode.Conflict,(await api.SendAsync(owner,HttpMethod.Post,blankPath+"/accept",new AcceptPdfImportDto(blank.Version,[0]))).StatusCode);
         Assert.Equal(1,host.Provider.Calls);
         Assert.Null(review.DraftIds);
+        Assert.Equal("Rain fills rivers.",review.Sections![0].Content);
+        Assert.Equal("\u0645\u0627\u0621 \u0628\u0627\u0631\u062f",review.Sections[1].Content);
         var changed = await api.SendAsync(owner,HttpMethod.Put,path+"/sections",new AdjustPdfImportDto(review.Version,[new("Reviewed","Adjusted content",1,1)]));
         changed.EnsureSuccessStatusCode();
         var adjusted = (await changed.Content.ReadFromJsonAsync<PdfImportDto>())!;

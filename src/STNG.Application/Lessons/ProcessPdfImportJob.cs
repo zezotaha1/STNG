@@ -19,7 +19,7 @@ namespace STNG.Lessons;
 public sealed record ProcessPdfImportArgs(Guid ImportId);
 
 public class ProcessPdfImportJob(IRepository<PdfLessonImport,Guid> imports, PdfImportAccess access, IFileStorage storage,
-    IPdfLessonDraftProvider provider, ICurrentPrincipalAccessor principal, IdentityUserManager users,
+    Microsoft.Extensions.Options.IOptions<PdfExtractionOptions> limits, IPdfLessonDraftProvider provider, ICurrentPrincipalAccessor principal, IdentityUserManager users,
     IUserClaimsPrincipalFactory<Volo.Abp.Identity.IdentityUser> claims, ICancellationTokenProvider cancellation)
     : AsyncBackgroundJob<ProcessPdfImportArgs>, ITransientDependency
 {
@@ -28,7 +28,7 @@ public class ProcessPdfImportJob(IRepository<PdfLessonImport,Guid> imports, PdfI
     {
         var token = cancellation.Token;
         var import = await imports.GetAsync(args.ImportId,cancellationToken:token);
-        if (import.Sections != null) return;
+        if (import.Sections != null || import.GetExtractionFailure() != null) return;
         var user = await users.FindByIdAsync(import.RequestedByUserId.ToString());
         if (user == null || !user.IsActive) throw new Volo.Abp.Authorization.AbpAuthorizationException();
         using var scope = principal.Change(await claims.CreateAsync(user));
@@ -42,7 +42,15 @@ public class ProcessPdfImportJob(IRepository<PdfLessonImport,Guid> imports, PdfI
         if (!hash.Equals(import.ContentHash,StringComparison.OrdinalIgnoreCase) || copy.Length < 5 ||
             !copy.GetBuffer().AsSpan(0,5).SequenceEqual("%PDF-"u8)) throw new BusinessException("STNG:InvalidPdfImport");
         copy.Position = 0;
-        import.Receive(await provider.ProposeAsync(copy,import.RequestedCount,token));
+        var extraction = PdfLessonTextExtractor.Read(copy,limits.Value,token);
+        if (extraction.Failure != null) import.RejectExtraction(extraction.Failure);
+        else
+        {
+            var sections = await provider.ProposeAsync(extraction.Pages,import.RequestedCount,token);
+            if (System.Linq.Enumerable.Any(sections,s => s.LastPage > extraction.Pages.Count))
+                throw new BusinessException("STNG:InvalidPdfImport");
+            import.Receive(sections);
+        }
         await imports.UpdateAsync(import,autoSave:true,cancellationToken:token);
     }
 }

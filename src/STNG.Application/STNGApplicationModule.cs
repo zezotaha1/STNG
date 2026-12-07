@@ -25,6 +25,7 @@ public class STNGApplicationModule : AbpModule
     public override void ConfigureServices(ServiceConfigurationContext context)
     {
         context.Services.AddTransient<STNG.Wallet.IFamilyDaySchedule, STNG.Missions.FamilyRewardExpiry>();
+        Configure<STNG.Lessons.PdfExtractionOptions>(context.Services.GetConfiguration().GetSection("Library:PdfExtraction"));
         Configure<STNG.Wallet.ReconciliationExperiment>(context.Services.GetConfiguration().GetSection("Usage:ReconciliationExperiment"));
         Configure<STNG.Missions.RewardExpiryOptions>(context.Services.GetConfiguration().GetSection("Rewards:Expiry"));
     }

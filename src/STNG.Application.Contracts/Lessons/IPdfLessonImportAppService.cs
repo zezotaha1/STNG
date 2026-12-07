@@ -14,7 +14,7 @@ public record PdfSectionDto(string Title,string Content,int FirstPage,int LastPa
 public record AdjustPdfImportDto(int Version,[Required] List<PdfSectionDto> Sections);
 public record AcceptPdfImportDto(int Version,[Required] List<int> Selected);
 [DisableAuditing]
-public record PdfImportDto(Guid Id,int Version,IReadOnlyList<PdfSectionDto>? Sections,IReadOnlyList<Guid>? DraftIds);
+public record PdfImportDto(Guid Id,int Version,IReadOnlyList<PdfSectionDto>? Sections,IReadOnlyList<Guid>? DraftIds, string? ExtractionFailure = null);
 public interface IPdfLessonImportAppService : IApplicationService
 {
     Task<PdfImportDto> StartAsync(Guid familyId,StartPdfImportDto input,CancellationToken token);

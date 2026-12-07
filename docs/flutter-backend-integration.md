@@ -61,4 +61,6 @@ Offline, local usage still expires at endsAt. Until surrender, expiry or verifie
 | Suggest quiz questions | POST to the family lesson’s /question-generations, retain the operation ID and GET its candidates. POST /accept with selected IDs and the required passing threshold for a first quiz. On 409 reload the draft before requesting new suggestions. [Question contract](lesson-question-suggestions.md) |
 | Coach a paired child | POST to the accessible lesson’s /tutor/sessions, then POST requestId and message to /api/child/tutor/sessions/{sessionId}/messages with fresh device proof. Keep the request ID on retry. An open quiz receives general coaching. [Tutor contract](child-lesson-tutor.md) |
 
-These routes use synthetic providers in local verification. Production provider selection, PDF extraction, Tutor retention and real-device offline checks remain open.
+These routes use synthetic providers in local verification. Production provider selection, Tutor retention and real-device offline checks remain open.
+
+PDF import polling ends when sections or extractionFailure arrive. For MissingTextLayer, prompt the adult to supply a PDF with selectable text. Other extraction failures are documented in the [PDF contract](pdf-lesson-drafting.md). Continue to require explicit review and separate publication.
