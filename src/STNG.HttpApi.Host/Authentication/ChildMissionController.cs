@@ -31,6 +31,22 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
     private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
         await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
 
+    [ChildDeviceAccess,HttpGet("~/api/child/usage/settings")]
+    public async Task<IActionResult> UsageSettings([FromServices] STNG.Wallet.IFamilyDaySchedule schedule, CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        var now = Clock.Now;
+        var day = schedule.Current(child.FamilyId,now);
+        var window = schedule.UsageWindow(child.FamilyId,child.Id,now);
+        return Ok(new
+        {
+            day = day == null ? null : new { day.StartUtc, day.EndUtc, day.DailyBaseMinutes },
+            window = window == null ? null : new { startUtc = window.Start.UtcDateTime, endUtc = window.End.UtcDateTime, window.MaximumPermitMinutes }
+        });
+    }
+
     [ChildDeviceAccess,HttpGet("~/api/child/usage/permits/{permitId:guid}")]
     public async Task<IActionResult> GetPermit(Guid permitId,[FromServices] IRepository<STNG.Wallet.UsagePermit,Guid> permits,CancellationToken token)
     {
