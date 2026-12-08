@@ -24,7 +24,7 @@ public record CompleteMission(Guid RequestId, int ExpectedVersion, Guid? Attempt
 [Route("api/child/missions")]
 public class ChildMissionController(ChildSessionManager manager, IRepository<ChildMissionAssignment, Guid> assignments,
     IRepository<MissionRewardRequest, Guid> requests, IRepository<LessonRevision, Guid> revisions,
-    IRepository<Lesson, Guid> lessons, IRepository<LessonAttempt, Guid> attempts) : DeviceAuthenticatedController(manager)
+    IRepository<Lesson, Guid> lessons, IRepository<LessonAttempt, Guid> attempts, Volo.Abp.BackgroundJobs.IBackgroundJobManager jobs) : DeviceAuthenticatedController(manager)
 {
     private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
         await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
@@ -83,6 +83,7 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
         catch (BusinessException ex) when (ex.Code?.StartsWith("STNG.Missions:",StringComparison.Ordinal) == true) { return Conflict(); }
         await requests.InsertAsync(reward,cancellationToken:token);
         await assignments.UpdateAsync(assignment,autoSave:true,cancellationToken:token);
+        if (assignment.FixedRewardMinutes > 0) await jobs.EnqueueAsync(new ProcessMissionRewardArgs(reward.Id));
         return Ok(new { reward.CompletionVersion });
     }
 }

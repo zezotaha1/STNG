@@ -52,6 +52,42 @@ public class ChildMissionAssignmentTests
         Assert.Equal(AssignmentState.Available,assignment.State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recompletion_restores_only_the_unspent_unexpired_original_reward(bool approval)
+    {
+        var assignment = new ChildMissionAssignment(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), MissionCondition.ChildDeclaration, null, null, 12, approval);
+        var now = DateTime.UtcNow;
+        var expiry = now.AddHours(1);
+        var parent = Guid.NewGuid();
+        var first = assignment.Complete(Guid.NewGuid(), Guid.NewGuid(), 0, null, null);
+        assignment.ProcessReward(first, expiry);
+        if (approval)
+        {
+            Assert.Equal(0,assignment.SpendableRewardMinutes(now));
+            Assert.True(assignment.ApproveReward(1,parent));
+        }
+        assignment.SpendRewardMinutes(5,now);
+        assignment.Reopen(1);
+        Assert.Equal(0,assignment.SpendableRewardMinutes(now));
+        var second = assignment.Complete(Guid.NewGuid(), Guid.NewGuid(), 1, null, null);
+        assignment.ProcessReward(first,expiry);
+        Assert.Equal(0,assignment.SpendableRewardMinutes(now));
+        assignment.ProcessReward(second,expiry.AddDays(1));
+        if (approval)
+        {
+            Assert.False(assignment.ApproveReward(1,parent));
+            Assert.Equal(0,assignment.SpendableRewardMinutes(now));
+            Assert.True(assignment.ApproveReward(2,parent));
+        }
+        assignment.ProcessReward(second,expiry.AddDays(2));
+        Assert.Equal(7,assignment.SpendableRewardMinutes(now));
+        Assert.Equal(5,assignment.UsedRewardMinutes);
+        Assert.Equal(0,assignment.SpendableRewardMinutes(expiry));
+    }
+
     private static ChildMissionAssignment Create(MissionCondition condition, Guid? revision) =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), condition, revision, revision.HasValue ? 75m : null);
 }
