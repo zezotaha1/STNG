@@ -19,6 +19,8 @@ public class LessonAttempt : AuditedAggregateRoot<Guid>
     public Guid FamilyId { get; private set; }
     public Guid ChildId { get; private set; }
     public Guid RevisionId { get; private set; }
+    public Guid? AssignmentId { get; private set; }
+    public int? AssignmentVersion { get; private set; }
     public Guid? SubmissionId { get; private set; }
     public IReadOnlyCollection<AttemptAnswer> Answers => _answers.AsReadOnly();
     public IReadOnlyCollection<AttemptResult> Results => _results.AsReadOnly();
@@ -31,6 +33,14 @@ public class LessonAttempt : AuditedAggregateRoot<Guid>
         FamilyId = familyId;
         ChildId = childId;
         RevisionId = revisionId;
+    }
+
+    public static LessonAttempt ForAssignment(Guid id, STNG.Missions.ChildMissionAssignment assignment)
+    {
+        if (assignment.State == STNG.Missions.AssignmentState.Completed || !assignment.LessonRevisionId.HasValue)
+            throw new BusinessException("STNG.Missions:InvalidAttempt");
+        return new LessonAttempt(id, assignment.FamilyId, assignment.ChildId, assignment.LessonRevisionId.Value)
+        { AssignmentId = assignment.Id, AssignmentVersion = assignment.CompletionVersion };
     }
 
     public void Submit(Guid requestId, LessonRevision revision, IReadOnlyList<SubmittedAnswer> submission)

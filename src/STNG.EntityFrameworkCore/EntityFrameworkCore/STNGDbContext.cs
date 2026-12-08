@@ -39,6 +39,8 @@ public partial class STNGDbContext :
 
 
     public DbSet<STNG.Lessons.SelfStudyAccess> SelfStudyAccess => Set<STNG.Lessons.SelfStudyAccess>();
+    public DbSet<STNG.Missions.ChildMissionAssignment> MissionAssignments => Set<STNG.Missions.ChildMissionAssignment>();
+    public DbSet<STNG.Missions.MissionRewardRequest> MissionRewardRequests => Set<STNG.Missions.MissionRewardRequest>();
     public DbSet<STNG.Assessments.LessonAttempt> LessonAttempts => Set<STNG.Assessments.LessonAttempt>();
     public DbSet<STNG.Lessons.Lesson> Lessons => Set<STNG.Lessons.Lesson>();
     public DbSet<STNG.Lessons.LessonRevision> LessonRevisions => Set<STNG.Lessons.LessonRevision>();
@@ -93,6 +95,7 @@ public partial class STNGDbContext :
         builder.ConfigureOpenIddict();
         builder.ConfigureBlobStoring();
         builder.ApplyConfiguration(new SelfStudyAccessConfiguration());
+        builder.ConfigureMissions();
         builder.ApplyConfiguration(new LessonAttemptConfiguration());
         builder.ApplyConfiguration(new AttemptAnswerConfiguration());
         builder.ApplyConfiguration(new AttemptResultConfiguration());

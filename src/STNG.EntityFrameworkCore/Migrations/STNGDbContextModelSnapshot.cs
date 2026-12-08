@@ -90,6 +90,12 @@ namespace STNG.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("AssignmentVersion")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("ChildId")
                         .HasColumnType("uniqueidentifier");
 
@@ -135,6 +141,8 @@ namespace STNG.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId");
 
                     b.HasIndex("RevisionId");
 
@@ -1192,7 +1200,6 @@ namespace STNG.Migrations
             modelBuilder.Entity("STNG.Lessons.SelfStudyAccess", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("ChildId")
@@ -1229,6 +1236,118 @@ namespace STNG.Migrations
                         .IsUnique();
 
                     b.ToTable("AppSelfStudyAccess", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Missions.ChildMissionAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CompletionVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<int>("Condition")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("LessonRevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MissionRevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PassingPercentage")
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildId");
+
+                    b.HasIndex("LessonRevisionId");
+
+                    b.HasIndex("FamilyId", "ChildId", "MissionRevisionId")
+                        .IsUnique();
+
+                    b.ToTable("AppMissionAssignments", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Missions.MissionRewardRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CompletionVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ResultVersion")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignmentId", "CompletionVersion")
+                        .IsUnique();
+
+                    b.HasIndex("AssignmentId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("AppMissionRewardRequests", (string)null);
                 });
 
             modelBuilder.Entity("STNG.Parents.Parent", b =>
@@ -3200,6 +3319,11 @@ namespace STNG.Migrations
 
             modelBuilder.Entity("STNG.Assessments.LessonAttempt", b =>
                 {
+                    b.HasOne("STNG.Missions.ChildMissionAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("STNG.Families.Family", null)
                         .WithMany()
                         .HasForeignKey("FamilyId")
@@ -3496,6 +3620,29 @@ namespace STNG.Migrations
                     b.HasOne("STNG.Lessons.LessonRevision", null)
                         .WithMany()
                         .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Missions.ChildMissionAssignment", b =>
+                {
+                    b.HasOne("STNG.Children.ChildProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Lessons.LessonRevision", null)
+                        .WithMany()
+                        .HasForeignKey("LessonRevisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("STNG.Missions.MissionRewardRequest", b =>
+                {
+                    b.HasOne("STNG.Missions.ChildMissionAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
