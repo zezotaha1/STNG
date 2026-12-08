@@ -1189,6 +1189,48 @@ namespace STNG.Migrations
                     b.ToTable("AppLessonRevisions", (string)null);
                 });
 
+            modelBuilder.Entity("STNG.Lessons.SelfStudyAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)")
+                        .HasColumnName("ConcurrencyStamp");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("ExtraProperties")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("ExtraProperties");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex("ChildId", "RevisionId")
+                        .IsUnique();
+
+                    b.ToTable("AppSelfStudyAccess", (string)null);
+                });
+
             modelBuilder.Entity("STNG.Parents.Parent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3439,6 +3481,21 @@ namespace STNG.Migrations
                     b.HasOne("STNG.Parents.Parent", null)
                         .WithMany()
                         .HasForeignKey("PublishedByParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Lessons.SelfStudyAccess", b =>
+                {
+                    b.HasOne("STNG.Children.ChildProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("STNG.Lessons.LessonRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -1,5 +1,11 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Net.Http.Headers;
+using STNG.Children;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -26,25 +32,78 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var second = await api.CreateAsync(member);
         var question = new QuizQuestion(Guid.NewGuid(), QuestionKind.Essay, "Explain halves.", 4m, [], null,
             "Two equal parts.", new System.Collections.Generic.Dictionary<string,string> { ["parts"] = "Equal parts." });
-        var attemptId = Guid.NewGuid();
+        var lessonId = Guid.NewGuid();
+        var revisionId = Guid.NewGuid();
         await host.InUnitAsync(async sp =>
         {
-            var lesson = new Lesson(Guid.NewGuid(), family.Id, owner.ParentId, Guid.NewGuid(), "Halves");
+            var lesson = new Lesson(lessonId, family.Id, owner.ParentId, Guid.NewGuid(), "Halves");
             lesson.SaveDraft("Halves", "Divide equally.");
             lesson.SaveQuiz(new QuizDefinition(75m, [question]));
-            var revision = lesson.Publish(Guid.NewGuid(), owner.ParentId, Guid.NewGuid(), DateTime.UtcNow);
+            var revision = lesson.Publish(revisionId, owner.ParentId, Guid.NewGuid(), DateTime.UtcNow);
             await sp.GetRequiredService<IRepository<Lesson, Guid>>().InsertAsync(lesson);
             await sp.GetRequiredService<IRepository<LessonRevision, Guid>>().InsertAsync(revision);
-            var attempt = new LessonAttempt(attemptId, family.Id, Guid.NewGuid(), revision.Id);
-            await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().InsertAsync(attempt, autoSave: true);
-            var submission = sp.GetRequiredService<AssessmentSubmissionService>();
-            var request = Guid.NewGuid();
-            await submission.SubmitAsync(family.Id, attempt.ChildId, attemptId, request, [new SubmittedAnswer(question.Id, null, "Two parts.")], default);
-            await submission.SubmitAsync(family.Id, attempt.ChildId, attemptId, request, [new SubmittedAnswer(question.Id, null, "Two parts.")], default);
         });
-        var args = new GradeEssayArgs(attemptId, question.Id);
-        async Task RunJob() => await host.InUnitAsync(sp => sp.GetRequiredService<GradeEssayJob>().ExecuteAsync(args));
-        await Assert.ThrowsAsync<TimeoutException>(RunJob);
+        var childResponse = await api.SendAsync(owner, HttpMethod.Post, $"/api/families/{family.Id}/children",
+            new CreateChildDto { RequestId = Guid.NewGuid(), DisplayName = "Sample", DateOfBirth = new DateOnly(2014, 6, 1) });
+        childResponse.EnsureSuccessStatusCode();
+        var child = (await childResponse.Content.ReadFromJsonAsync<ChildProfileDto>())!;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var start = await FormAsync("/connect/child/device", new()
+        {
+            ["client_id"] = "STNG_Child_Mobile", ["scope"] = "stng.child offline_access",
+            ["device_public_key"] = Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())
+        });
+        var grant = await SuccessAsync(start);
+        var pairingId = grant.GetProperty("pairing_id").GetGuid();
+        var approval = await FormAsync("/connect/child/verify", new()
+        {
+            ["user_code"] = grant.GetProperty("user_code").GetString()!,
+            ["familyId"] = family.Id.ToString(), ["childId"] = child.Id.ToString(),
+            ["pairingId"] = pairingId.ToString(), ["approved"] = "true"
+        }, owner.Token);
+        await EnsureSuccessAsync(approval);
+        var challenge = Convert.FromBase64String(grant.GetProperty("device_challenge").GetString()!);
+        var issued = await SuccessAsync(await FormAsync("/connect/token", new()
+        {
+            ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code", ["client_id"] = "STNG_Child_Mobile",
+            ["device_code"] = grant.GetProperty("device_code").GetString()!,
+            ["device_proof"] = Convert.ToBase64String(key.SignData(challenge, HashAlgorithmName.SHA256))
+        }));
+        var access = issued.GetProperty("access_token").GetString()!;
+
+        async Task<string> Proof(string operation, string credential)
+        {
+            var response = await host.Client.GetAsync($"/api/child-device-enrollment/sessions/{pairingId}/challenge");
+            var next = (await SuccessAsync(response)).GetProperty("challenge").GetString();
+            var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(credential)));
+            var data = Encoding.UTF8.GetBytes($"STNG-child-v1\n{pairingId:D}\n{next}\n{operation}\n{hash}");
+            return Convert.ToBase64String(key.SignData(data, HashAlgorithmName.SHA256));
+        }
+        async Task<HttpResponseMessage> ChildRequest(HttpMethod method, string path, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+            request.Headers.TryAddWithoutValidation("STNG-Device-Proof", await Proof(method.Method + " " + path, access));
+            if (body != null) request.Content = JsonContent.Create(body);
+            return await host.Client.SendAsync(request);
+        }
+        var study = $"/api/child/families/{family.Id}/lessons/{lessonId}";
+        Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, study + "/study")).StatusCode);
+        var allow = $"/api/families/{family.Id}/lessons/{lessonId}/revisions/{revisionId}/self-study/{child.Id}";
+        (await api.SendAsync(owner, HttpMethod.Put, allow)).EnsureSuccessStatusCode();
+        var catalog = await SuccessAsync(await ChildRequest(HttpMethod.Get, $"/api/child/families/{family.Id}/lessons"));
+        Assert.Equal(lessonId, catalog.EnumerateArray().Single().GetProperty("lessonId").GetGuid());
+        var view = await SuccessAsync(await ChildRequest(HttpMethod.Get, study + "/study"));
+        Assert.False(view.GetProperty("questions")[0].TryGetProperty("modelAnswer", out _));
+        Assert.False(view.GetProperty("questions")[0].TryGetProperty("rubric", out _));
+        Assert.Equal(HttpStatusCode.NotFound, (await ChildRequest(HttpMethod.Get, $"/api/child/families/{second.Id}/lessons/{lessonId}/study")).StatusCode);
+        var started = await SuccessAsync(await ChildRequest(HttpMethod.Post, study + "/attempts"));
+        var attemptId = started.GetProperty("id").GetGuid();
+        var submission = new { requestId = Guid.NewGuid(), answers = new[] { new SubmittedAnswer(question.Id, null, "Two parts.") } };
+        var childResult = $"/api/child/attempts/{attemptId}";
+        await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
+        await SuccessAsync(await ChildRequest(HttpMethod.Post, childResult + "/submit", submission));
+        await host.Grader.FirstFailure.Task.WaitAsync(TimeSpan.FromSeconds(45));
         await host.InUnitAsync(async sp =>
         {
             var attempt = await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().GetAsync(attemptId);
@@ -55,8 +114,21 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
                 db.Set<Volo.Abp.BackgroundJobs.BackgroundJobRecord>().Where(j => j.JobName == "stng.assessment.grade-essay")));
         });
         host.Grader.Available = true;
-        await RunJob();
-        await RunJob();
+        using var retryDeadline = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(45));
+        while (true)
+        {
+            host.Clock.Advance(TimeSpan.FromSeconds(1));
+            var completed = false;
+            await host.InUnitAsync(async sp =>
+            {
+                var attempt = await sp.GetRequiredService<IRepository<LessonAttempt, Guid>>().GetAsync(attemptId);
+                completed = attempt.Results.Count == 1;
+            });
+            if (completed) break;
+            await Task.Delay(250, retryDeadline.Token);
+        }
+        var graded = await SuccessAsync(await ChildRequest(HttpMethod.Get, childResult));
+        Assert.False(graded.GetProperty("result").GetProperty("passed").GetBoolean());
         string Route(Guid id) => $"/api/families/{id}/assessment/attempts/{attemptId}";
         var correction = new GradeCorrectionDto { ExpectedResultVersion = 1, Reason = "Accepted the explanation.", AnswerPoints = new() { [question.Id] = 4m } };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(member, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
@@ -65,6 +137,8 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         var response = await api.SendAsync(owner, HttpMethod.Get, Route(family.Id));
         response.EnsureSuccessStatusCode();
         var reviewed = (await response.Content.ReadFromJsonAsync<AssessmentReview>())!;
+        Assert.Equal(child.Id, reviewed.ChildId);
+        Assert.Equal(revisionId, reviewed.RevisionId);
         Assert.Equal(50m, reviewed.Answers.Single().OriginalAiPercentage);
         Assert.Collection(reviewed.Results, original => Assert.False(original.Passed), changed =>
         {
@@ -73,5 +147,27 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.Equal(correction.Reason, changed.Reason);
         });
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
+    }
+    private async Task<HttpResponseMessage> FormAsync(string path, Dictionary<string, string> values, string? bearer = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(values) };
+        if (bearer != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        return await host.Client.SendAsync(request);
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var info = response.Content.Headers.ContentType?.MediaType == "application/json"
+            ? await response.Content.ReadFromJsonAsync<JsonElement>() : default;
+        string? error = info.ValueKind == JsonValueKind.Object && info.TryGetProperty("error", out var field) &&
+            field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+        Assert.Fail($"{response.RequestMessage?.RequestUri?.AbsolutePath} returned {(int)response.StatusCode} {error}");
+    }
+
+    private static async Task<JsonElement> SuccessAsync(HttpResponseMessage response)
+    {
+        await EnsureSuccessAsync(response);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 }

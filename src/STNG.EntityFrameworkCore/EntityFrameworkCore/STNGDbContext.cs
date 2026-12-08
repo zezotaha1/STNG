@@ -38,6 +38,7 @@ public partial class STNGDbContext :
     public DbSet<STNG.Families.FamilyJoinRequest> FamilyJoinRequests { get; set; }
 
 
+    public DbSet<STNG.Lessons.SelfStudyAccess> SelfStudyAccess => Set<STNG.Lessons.SelfStudyAccess>();
     public DbSet<STNG.Assessments.LessonAttempt> LessonAttempts => Set<STNG.Assessments.LessonAttempt>();
     public DbSet<STNG.Lessons.Lesson> Lessons => Set<STNG.Lessons.Lesson>();
     public DbSet<STNG.Lessons.LessonRevision> LessonRevisions => Set<STNG.Lessons.LessonRevision>();
@@ -91,6 +92,7 @@ public partial class STNGDbContext :
         builder.ConfigureIdentity();
         builder.ConfigureOpenIddict();
         builder.ConfigureBlobStoring();
+        builder.ApplyConfiguration(new SelfStudyAccessConfiguration());
         builder.ApplyConfiguration(new LessonAttemptConfiguration());
         builder.ApplyConfiguration(new AttemptAnswerConfiguration());
         builder.ApplyConfiguration(new AttemptResultConfiguration());

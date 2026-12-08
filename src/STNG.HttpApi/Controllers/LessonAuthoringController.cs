@@ -34,6 +34,13 @@ public class LessonAuthoringController(ILessonAuthoringAppService lessons) : STN
     public Task<PublishedLessonDto> GetRevision(Guid familyId, Guid lessonId, Guid revisionId, CancellationToken token) =>
         lessons.GetRevisionAsync(familyId, lessonId, revisionId, token);
 
+    [HttpPut("{lessonId:guid}/revisions/{revisionId:guid}/self-study/{childId:guid}")]
+    public Task AllowStudy(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, CancellationToken token)
+        => lessons.SetSelfStudyAsync(familyId, lessonId, revisionId, childId, true, token);
+
+    [HttpDelete("{lessonId:guid}/revisions/{revisionId:guid}/self-study/{childId:guid}")]
+    public Task WithdrawStudy(Guid familyId, Guid lessonId, Guid revisionId, Guid childId, CancellationToken token)
+        => lessons.SetSelfStudyAsync(familyId, lessonId, revisionId, childId, false, token);
     [HttpPost("{lessonId:guid}/archive")]
     public Task Archive(Guid familyId, Guid lessonId, LessonMutationDto input, CancellationToken token) =>
         lessons.ArchiveAsync(familyId, lessonId, input, token);

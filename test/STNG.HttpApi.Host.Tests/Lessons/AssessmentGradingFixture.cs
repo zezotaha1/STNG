@@ -20,7 +20,8 @@ public sealed class AssessmentGradingFixture : AuthenticationHostFixture
         base.ConfigureWebHost(builder);
         builder.ConfigureTestServices(services =>
         {
-            services.Configure<AbpBackgroundJobOptions>(o => o.IsJobExecutionEnabled = false);
+            services.Configure<AbpBackgroundJobOptions>(o => o.IsJobExecutionEnabled = true);
+            services.Configure<AbpBackgroundJobWorkerOptions>(o => { o.JobPollPeriod = 250; o.DefaultFirstWaitDuration = 1; });
             services.AddSingleton<IEssayGrader>(Grader);
         });
     }
@@ -28,10 +29,11 @@ public sealed class AssessmentGradingFixture : AuthenticationHostFixture
 
 public sealed class TestEssayGrader : IEssayGrader
 {
-    public bool Available { get; set; }
+    public volatile bool Available;
+    public TaskCompletionSource FirstFailure { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Task<EssayEvaluation> EvaluateAsync(EssayGradingInput input, CancellationToken token)
     {
-        if (!Available) throw new TimeoutException();
+        if (!Available) { FirstFailure.TrySetResult(); throw new TimeoutException(); }
         return Task.FromResult(new EssayEvaluation(Guid.NewGuid(), input.AttemptId, input.RevisionId, input.QuestionId,
             50m, new Dictionary<string,string> { ["parts"] = "Partly correct." }));
     }
