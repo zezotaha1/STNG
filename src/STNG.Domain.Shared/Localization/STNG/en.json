@@ -1,6 +1,12 @@
 {
   "Culture": "en",
   "Texts": {
+    "Permission:Library": "Family library",
+    "Permission:Library.Author": "Author family lessons",
+    "Permission:Library.Publish": "Publish own family lessons",
+    "STNG:LessonContentRequired": "Add content before publishing this lesson.",
+    "STNG:LessonArchived": "This lesson has been archived.",
+    "STNG:LessonRequestRequired": "A request ID is required.",
     "STNG:ChildInvalidDateOfBirth": "Enter a date of birth on or before today.",
     "STNG:ChildInvalidTransition": "The current child profile status does not allow this change.",
     "STNG:ChildRequestIdRequired": "A child creation request ID is required.",

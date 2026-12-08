@@ -1,6 +1,12 @@
 {
   "culture": "ar",
   "texts": {
+    "Permission:Library": "مكتبة الأسرة",
+    "Permission:Library.Author": "تأليف دروس الأسرة",
+    "Permission:Library.Publish": "نشر دروسك في الأسرة",
+    "STNG:LessonContentRequired": "أضف محتوى الدرس قبل النشر.",
+    "STNG:LessonArchived": "تمت أرشفة هذا الدرس.",
+    "STNG:LessonRequestRequired": "معرّف الطلب مطلوب.",
     "STNG:ChildInvalidDateOfBirth": "أدخل تاريخ ميلاد لا يتجاوز تاريخ اليوم.",
     "STNG:ChildInvalidTransition": "حالة ملف الطفل الحالية لا تسمح بهذا التغيير.",
     "STNG:ChildRequestIdRequired": "معرّف طلب إنشاء الطفل مطلوب.",

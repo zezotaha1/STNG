@@ -10,6 +10,9 @@ public class STNGPermissionDefinitionProvider : PermissionDefinitionProvider
     public override void Define(IPermissionDefinitionContext context)
     {
         var group = context.AddGroup(STNGPermissions.GroupName);
+        var library = group.AddPermission(STNGPermissions.Library.Default, L("Permission:Library"));
+        library.AddChild(STNGPermissions.Library.Author, L("Permission:Library.Author"));
+        library.AddChild(STNGPermissions.Library.Publish, L("Permission:Library.Publish"));
         var files = group.AddPermission(STNGPermissions.Files.Default, L("Permission:Files"));
         files.AddChild(STNGPermissions.Files.Upload, L("Permission:Files.Upload"));
         files.AddChild(STNGPermissions.Files.Attach, L("Permission:Files.Attach"));

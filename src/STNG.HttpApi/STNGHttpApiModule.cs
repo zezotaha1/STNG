@@ -28,6 +28,9 @@ public class STNGHttpApiModule : AbpModule
         ConfigureLocalization();
         Configure<AbpExceptionHttpStatusCodeOptions>(options =>
         {
+            options.Map("STNG:LessonContentRequired", HttpStatusCode.UnprocessableEntity);
+            options.Map("STNG:LessonArchived", HttpStatusCode.Conflict);
+            options.Map("STNG:LessonRequestRequired", HttpStatusCode.BadRequest);
             options.Map("STNG:ChildInvalidTransition", HttpStatusCode.Conflict);
             options.Map("STNG:ChildRequestIdRequired", HttpStatusCode.BadRequest);
             options.Map("STNG:ChildInvalidDateOfBirth", HttpStatusCode.BadRequest);
