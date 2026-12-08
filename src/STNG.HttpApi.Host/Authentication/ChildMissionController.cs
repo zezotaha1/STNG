@@ -29,6 +29,15 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
     private async Task<ChildMissionAssignment?> Find(Guid id, Guid child, Guid family, CancellationToken token) =>
         await assignments.FindAsync(a => a.Id == id && a.ChildId == child && a.FamilyId == family,cancellationToken:token);
 
+    [ChildDeviceAccess,HttpGet("~/api/child/wallet")]
+    public async Task<IActionResult> Balance([FromServices] STNG.EntityFrameworkCore.WalletStore wallet,CancellationToken token)
+    {
+        var current = await VerifyDeviceAsync(token);
+        if (current == null) return Unauthorized();
+        var child = current.Value.Child;
+        return Ok(new { availableMinutes = await wallet.BalanceAsync(child.FamilyId,child.Id,token) });
+    }
+
     [ChildDeviceAccess, HttpGet]
     public async Task<IActionResult> List([FromQuery] Volo.Abp.Application.Dtos.PagedResultRequestDto page, CancellationToken token)
     {

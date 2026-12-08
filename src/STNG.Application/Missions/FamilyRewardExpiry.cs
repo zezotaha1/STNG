@@ -11,6 +11,7 @@ namespace STNG.Missions;
 // windows leave the durable request pending so a retry can use corrected schedule data.
 public class RewardExpiryOptions
 {
+    public List<STNG.Wallet.FamilyTimePolicy> Policies { get; set; } = [];
     public List<RewardEarningWindow> Windows { get; set; } = [];
 }
 
@@ -22,14 +23,18 @@ public class RewardEarningWindow
     public DateTimeOffset ExpiresAt { get; set; }
 }
 
-public class FamilyRewardExpiry(IOptionsMonitor<RewardExpiryOptions> options) : IFamilyRewardExpiry, ITransientDependency
+public class FamilyRewardExpiry(IOptionsMonitor<RewardExpiryOptions> options) : IFamilyRewardExpiry, STNG.Wallet.IFamilyDaySchedule, ITransientDependency
 {
+    public STNG.Wallet.FamilyDay? Current(Guid family, DateTime instant) => options.CurrentValue.Policies.Any(p => p.FamilyId == family)
+        ? STNG.Wallet.FamilyDay.Resolve(options.CurrentValue.Policies,family,instant) : null;
+
     public Task<DateTime> OriginalExpiryAsync(Guid familyId, DateTime earnedAt)
     {
         var utc = DateTime.SpecifyKind(earnedAt, DateTimeKind.Utc);
         var window = options.CurrentValue.Windows.SingleOrDefault(w => w.FamilyId == familyId &&
             w.Start <= utc && utc < w.End);
-        if (window == null || window.ExpiresAt < window.End)
+        if (window == null) return Task.FromResult(STNG.Wallet.FamilyDay.Resolve(options.CurrentValue.Policies,familyId,utc).RewardExpiryUtc);
+        if (window.ExpiresAt < window.End)
             throw new InvalidOperationException("The family reward expiry schedule is incomplete.");
         return Task.FromResult(window.ExpiresAt.UtcDateTime);
     }
