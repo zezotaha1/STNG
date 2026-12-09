@@ -30,6 +30,7 @@ public class STNGHttpApiModule : AbpModule
         {
             options.Map("STNG:LessonContentRequired", HttpStatusCode.UnprocessableEntity);
             options.Map("STNG:LessonArchived", HttpStatusCode.Conflict);
+            options.Map("STNG.Library:1003", HttpStatusCode.UnprocessableEntity);
             options.Map("STNG:LessonRequestRequired", HttpStatusCode.BadRequest);
             options.Map("STNG:ChildInvalidTransition", HttpStatusCode.Conflict);
             options.Map("STNG:ChildRequestIdRequired", HttpStatusCode.BadRequest);

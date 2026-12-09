@@ -19,7 +19,7 @@ namespace STNG.Lessons;
 [Authorize, RemoteService(false), UnitOfWork(true)]
 public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepository<LessonRevision, Guid> revisions,
     IRepository<Family, Guid> families, IRepository<SelfStudyAccess, Guid> grants, IRepository<STNG.Children.ChildProfile, Guid> children, FamilyManager parents, IPermissionChecker permissions,
-    IUnitOfWorkManager units) : STNGAppService, ILessonAuthoringAppService
+    IRepository<LibraryClass, Guid> classes, IRepository<LibrarySubject, Guid> subjects, IUnitOfWorkManager units) : STNGAppService, ILessonAuthoringAppService
 {
     private async Task<(Guid ParentId, FamilyMemberRole Role)> ActorAsync(Guid familyId, CancellationToken token)
     {
@@ -52,7 +52,27 @@ public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepos
             x.CreationRequestId == input.RequestId, cancellationToken: token);
         if (existing != null) return Map(existing);
         var lesson = new Lesson(GuidGenerator.Create(), familyId, actor.ParentId, input.RequestId, input.Title);
+        await SetClassificationAsync(lesson,input.ClassId,input.SubjectId,token);
         await lessons.InsertAsync(lesson, autoSave: true, cancellationToken: token);
+        return Map(lesson);
+    }
+
+    private async Task SetClassificationAsync(Lesson lesson, Guid? classId, Guid? subjectId, CancellationToken token)
+    {
+        var grade = classId.HasValue ? await classes.FindAsync(x => x.Id == classId && x.FamilyId == lesson.FamilyId,cancellationToken:token) : null;
+        var subject = subjectId.HasValue && grade != null ? await subjects.FindAsync(x => x.Id == subjectId && x.ClassId == grade.Id,cancellationToken:token) : null;
+        if (classId != grade?.Id || subjectId != subject?.Id) throw new BusinessException("STNG.Library:1003");
+        lesson.Classify(grade,subject);
+    }
+
+    public virtual async Task<LessonAuthoringDto> ClassifyAsync(Guid familyId, Guid lessonId, ClassifyLessonDto input, CancellationToken token)
+    {
+        var actor = await ActorAsync(familyId,token);
+        var lesson = await FindAsync(familyId,lessonId,token);
+        await CheckAuthorAsync(actor,lesson.AuthorParentId,STNGPermissions.Library.Author);
+        CheckStamp(lesson,input);
+        await SetClassificationAsync(lesson,input.ClassId,input.SubjectId,token);
+        await lessons.UpdateAsync(lesson,autoSave:true,cancellationToken:token);
         return Map(lesson);
     }
 
@@ -149,7 +169,7 @@ public class LessonAuthoringAppService(IRepository<Lesson, Guid> lessons, IRepos
 
     private static LessonAuthoringDto Map(Lesson lesson) => new()
     {
-        Id = lesson.Id, Title = lesson.Draft.Title, Content = lesson.Draft.Content, CurrentRevisionId = lesson.CurrentRevisionId,
+        Id = lesson.Id, ClassId = lesson.ClassId, SubjectId = lesson.SubjectId, Title = lesson.Draft.Title, Content = lesson.Draft.Content, CurrentRevisionId = lesson.CurrentRevisionId,
         ConcurrencyStamp = lesson.ConcurrencyStamp, IsArchived = lesson.ArchivedAt.HasValue
     };
 

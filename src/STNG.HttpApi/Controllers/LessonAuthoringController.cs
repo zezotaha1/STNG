@@ -14,6 +14,10 @@ public class LessonAuthoringController(ILessonAuthoringAppService lessons) : STN
     public Task<LessonAuthoringDto> Create(Guid familyId, CreateLessonDto input, CancellationToken token) =>
         lessons.CreateAsync(familyId, input, token);
 
+    [HttpPut("{lessonId:guid}/classification")]
+    public Task<LessonAuthoringDto> Classify(Guid familyId, Guid lessonId, ClassifyLessonDto input, CancellationToken token) =>
+        lessons.ClassifyAsync(familyId, lessonId, input, token);
+
     [HttpGet("{lessonId:guid}")]
     public Task<LessonAuthoringDto> Get(Guid familyId, Guid lessonId, CancellationToken token) =>
         lessons.GetAsync(familyId, lessonId, token);
