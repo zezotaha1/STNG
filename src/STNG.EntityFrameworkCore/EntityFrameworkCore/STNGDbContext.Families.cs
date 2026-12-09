@@ -128,7 +128,7 @@ public partial class STNGDbContext
                 else if (hasSavepoint) await transaction!.RollbackToSavepointAsync(savepoint, CancellationToken.None);
             }
             if (exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } duplicate &&
-                duplicate.Entries.Any(e => e.Entity is STNG.Lessons.Lesson or STNG.Lessons.LessonRevision))
+                duplicate.Entries.Any(e => e.Entity is STNG.Lessons.Lesson or STNG.Lessons.LessonRevision or STNG.Lessons.QuestionGeneration or STNG.Lessons.PdfLessonImport))
                 throw new AbpDbConcurrencyException("The lesson or publication request has changed.");
             if (exception is DbUpdateException { InnerException: SqlException { Number: 2601 or 2627 } } childConflict &&
                 childConflict.Entries.Any(entry => entry.Entity is STNG.Children.ChildProfile))

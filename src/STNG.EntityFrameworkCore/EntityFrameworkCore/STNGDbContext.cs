@@ -41,6 +41,8 @@ public partial class STNGDbContext :
     public DbSet<STNG.Lessons.LibraryClass> LibraryClasses => Set<STNG.Lessons.LibraryClass>();
     public DbSet<STNG.Lessons.LibrarySubject> LibrarySubjects => Set<STNG.Lessons.LibrarySubject>();
     public DbSet<STNG.Lessons.LessonStudyRecord> LessonStudyRecords => Set<STNG.Lessons.LessonStudyRecord>();
+    public DbSet<STNG.Lessons.PdfLessonImport> PdfLessonImports => Set<STNG.Lessons.PdfLessonImport>();
+    public DbSet<STNG.Lessons.QuestionGeneration> QuestionGenerations => Set<STNG.Lessons.QuestionGeneration>();
     public DbSet<STNG.Lessons.SelfStudyAccess> SelfStudyAccess => Set<STNG.Lessons.SelfStudyAccess>();
     public DbSet<STNG.Missions.ChildMissionAssignment> MissionAssignments => Set<STNG.Missions.ChildMissionAssignment>();
     public DbSet<STNG.Wallet.UsagePermit> UsagePermits => Set<STNG.Wallet.UsagePermit>();
@@ -48,6 +50,8 @@ public partial class STNGDbContext :
     public DbSet<STNG.Wallet.WalletEntry> WalletEntries => Set<STNG.Wallet.WalletEntry>();
     public DbSet<STNG.Missions.MissionRewardRequest> MissionRewardRequests => Set<STNG.Missions.MissionRewardRequest>();
     public DbSet<STNG.Assessments.LessonAttempt> LessonAttempts => Set<STNG.Assessments.LessonAttempt>();
+    public DbSet<STNG.Lessons.LessonTutorSession> TutorSessions => Set<STNG.Lessons.LessonTutorSession>();
+    public DbSet<STNG.Lessons.LessonTutorMessage> TutorMessages => Set<STNG.Lessons.LessonTutorMessage>();
     public DbSet<STNG.Lessons.Lesson> Lessons => Set<STNG.Lessons.Lesson>();
     public DbSet<STNG.Lessons.LessonRevision> LessonRevisions => Set<STNG.Lessons.LessonRevision>();
 
@@ -100,6 +104,8 @@ public partial class STNGDbContext :
         builder.ConfigureIdentity();
         builder.ConfigureOpenIddict();
         builder.ConfigureBlobStoring();
+        builder.ApplyConfiguration(new PdfLessonImportConfiguration());
+        builder.ApplyConfiguration(new QuestionGenerationConfiguration());
         builder.ApplyConfiguration(new SelfStudyAccessConfiguration());
         builder.ConfigureMissions();
         builder.Entity<STNG.Wallet.UsagePermit>(b =>
@@ -129,6 +135,8 @@ public partial class STNGDbContext :
         builder.ApplyConfiguration(new AttemptAnswerConfiguration());
         builder.ApplyConfiguration(new AttemptResultConfiguration());
         builder.ConfigureLibraryMetadata();
+        builder.ApplyConfiguration<STNG.Lessons.LessonTutorSession>(new LessonTutorConfiguration());
+        builder.ApplyConfiguration<STNG.Lessons.LessonTutorMessage>(new LessonTutorConfiguration());
         builder.ApplyConfiguration(new LessonConfiguration());
         builder.ApplyConfiguration(new LessonRevisionConfiguration());
         builder.ApplyConfiguration(new ParentConfiguration());

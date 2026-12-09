@@ -7,6 +7,8 @@ public static class STNGPermissions
     public static class Library
     {
         public const string Default = GroupName + ".Library";
+        public const string ImportPdf = Default + ".ImportPdf";
+        public const string GenerateQuestions = Default + ".GenerateQuestions";
         public const string Author = Default + ".Author";
         public const string Publish = Default + ".Publish";
     }

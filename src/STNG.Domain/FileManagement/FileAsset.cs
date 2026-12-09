@@ -12,6 +12,17 @@ public class FileAsset : FullAuditedAggregateRoot<Guid>, IMultiTenant
 {
     private readonly List<FileReference> _references = [];
 
+    public Guid? PdfSourceFamilyId { get; private set; }
+
+    public void PinPdfSource(Guid familyId)
+    {
+        EnsureStatus(FileAssetStatus.Ready);
+        if (familyId == Guid.Empty || ContentType != "application/pdf" || string.IsNullOrEmpty(ContentHash) ||
+            (PdfSourceFamilyId.HasValue && PdfSourceFamilyId != familyId))
+            throw new BusinessException("STNG:InvalidPdfImport");
+        PdfSourceFamilyId = familyId;
+    }
+
     public Guid? TenantId { get; private set; }
     public string OriginalFileName { get; private set; } = null!;
     public string StorageKey { get; private set; } = null!;
@@ -119,6 +130,7 @@ public class FileAsset : FullAuditedAggregateRoot<Guid>, IMultiTenant
         string contentHash,
         Guid uploadedByUserId)
     {
+        if (PdfSourceFamilyId.HasValue) throw new BusinessException(FileManagementErrorCodes.FileStillReferenced);
         EnsureStatus(FileAssetStatus.Ready);
         if (uploadedByUserId == Guid.Empty)
             throw new ArgumentException("An uploader is required.", nameof(uploadedByUserId));
@@ -173,7 +185,7 @@ public class FileAsset : FullAuditedAggregateRoot<Guid>, IMultiTenant
     public void MarkDeleted()
     {
         EnsureStatus(FileAssetStatus.Ready, FileAssetStatus.Rejected, FileAssetStatus.Failed);
-        if (_references.Count != 0)
+        if (_references.Count != 0 || PdfSourceFamilyId.HasValue)
             throw new BusinessException(FileManagementErrorCodes.FileStillReferenced);
         Status = FileAssetStatus.Deleted;
         IsDiscoverable = false;

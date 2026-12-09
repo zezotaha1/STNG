@@ -11,6 +11,8 @@ public class STNGPermissionDefinitionProvider : PermissionDefinitionProvider
     {
         var group = context.AddGroup(STNGPermissions.GroupName);
         var library = group.AddPermission(STNGPermissions.Library.Default, L("Permission:Library"));
+        library.AddChild(STNGPermissions.Library.ImportPdf, L("Permission:Library.ImportPdf"));
+        library.AddChild(STNGPermissions.Library.GenerateQuestions, L("Permission:Library.GenerateQuestions"));
         library.AddChild(STNGPermissions.Library.Author, L("Permission:Library.Author"));
         library.AddChild(STNGPermissions.Library.Publish, L("Permission:Library.Publish"));
         var files = group.AddPermission(STNGPermissions.Files.Default, L("Permission:Files"));

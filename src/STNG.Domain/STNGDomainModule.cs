@@ -38,6 +38,7 @@ public class STNGDomainModule : AbpModule
 {
     public override void ConfigureServices(ServiceConfigurationContext context)
     {
+        context.Services.AddOptions<STNG.Lessons.LessonTutorOptions>().Bind(context.Services.GetConfiguration().GetSection("Tutor"));
         Configure<Volo.Abp.Timing.AbpClockOptions>(options => options.Kind = DateTimeKind.Utc);
         Configure<AbpMultiTenancyOptions>(options =>
         {
