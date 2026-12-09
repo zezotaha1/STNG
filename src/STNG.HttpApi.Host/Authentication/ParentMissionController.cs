@@ -39,6 +39,28 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
         return null;
     }
 
+    [HttpGet("~/api/families/{familyId:guid}/children/{childId:guid}/usage/permits/current")]
+    public async Task<IActionResult> CurrentPermit(Guid familyId, Guid childId,
+        [FromServices] IRepository<STNG.Wallet.UsagePermit,Guid> permits, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        var now = Clock.Now;
+        var permit = await permits.FindAsync(p => p.FamilyId == familyId && p.ChildId == childId && p.Active && p.EndsAt > now,cancellationToken:token);
+        return permit == null ? NoContent() : Ok(STNG.EntityFrameworkCore.WalletStore.Status(permit,now));
+    }
+
+    [HttpPost("~/api/families/{familyId:guid}/children/{childId:guid}/usage/permits/{permitId:guid}/request-termination")]
+    public async Task<IActionResult> RequestTermination(Guid familyId, Guid childId, Guid permitId,
+        [FromServices] STNG.EntityFrameworkCore.WalletStore wallet, CancellationToken token)
+    {
+        var denied = await Check(familyId,childId,token);
+        if (denied != null) return denied;
+        var parent = await parents.GetParentByUserIdAsync(CurrentUser.GetId(),token);
+        var result = await wallet.RequestTerminationAsync(familyId,childId,permitId,parent.Id,token);
+        return result == null ? NotFound() : Ok(result);
+    }
+
     [HttpGet("~/api/families/{familyId:guid}/children/{childId:guid}/usage/permits/{permitId:guid}/settlement")]
     public async Task<IActionResult> Settlement(Guid familyId, Guid childId, Guid permitId,
         [FromServices] IRepository<STNG.Wallet.UsagePermit,Guid> permits, CancellationToken token)
@@ -47,7 +69,7 @@ public class ParentMissionController(FamilyManager parents, IRepository<Family, 
         if (denied != null) return denied;
         var permit = await permits.FindAsync(p => p.Id == permitId && p.FamilyId == familyId && p.ChildId == childId,cancellationToken:token);
         if (permit == null) return NotFound();
-        return Ok(new { permit.ReceivedAt, permit.SubmittedMinutes, permit.ProvisionalAt,
+        return Ok(new { usage = STNG.EntityFrameworkCore.WalletStore.Status(permit,Clock.Now), permit.ReceivedAt, permit.SubmittedMinutes, permit.ProvisionalAt,
             provisionalMinutes = permit.ProvisionalAt.HasValue ? (int?)(permit.EndsAt - permit.StartedAt).TotalMinutes : null,
             confirmedMinutes = permit.SettledMinutes });
     }

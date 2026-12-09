@@ -29,6 +29,40 @@ public class WalletStore(IDbContextProvider<STNGDbContext> contexts, IClock cloc
             $"DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource={key}, @LockMode='Exclusive', @LockOwner='Transaction'; IF @result < 0 THROW 51000, 'Wallet lock failed', 1;",token);
     }
 
+    public sealed record PermitStatus(Guid PermitId, DateTime EndsAt, string State,
+        DateTime? TerminationRequestedAt, DateTime? EndedByDeviceAt);
+
+    public static PermitStatus Status(UsagePermit permit, DateTime now) =>
+        new(permit.Id, permit.EndsAt, permit.EndedByDeviceAt.HasValue ? "endedByDevice" :
+            now >= permit.EndsAt ? "expired" : !permit.Active ? "closed" :
+            permit.TerminationRequestedAt.HasValue ? "terminationRequested" : "active",
+            permit.TerminationRequestedAt, permit.EndedByDeviceAt);
+
+    public async Task<PermitStatus?> RequestTerminationAsync(Guid family, Guid child, Guid permitId, Guid parent, CancellationToken token)
+    {
+        var db = await contexts.GetDbContextAsync();
+        await LockAsync(db,child,token);
+        var permit = await db.UsagePermits.SingleOrDefaultAsync(p => p.Id == permitId && p.ChildId == child && p.FamilyId == family,token);
+        if (permit == null) return null;
+        var now = clock.Now;
+        permit.RequestTermination(parent,now);
+        await db.SaveChangesAsync(token);
+        return Status(permit,now);
+    }
+
+    public async Task<PermitStatus?> EndByDeviceAsync(Guid family, Guid child, Guid device, Guid permitId, CancellationToken token)
+    {
+        var db = await contexts.GetDbContextAsync();
+        await LockAsync(db,child,token);
+        var permit = await db.UsagePermits.SingleOrDefaultAsync(p => p.Id == permitId && p.ChildId == child &&
+            p.FamilyId == family && p.DeviceId == device,token);
+        if (permit == null) return null;
+        var now = clock.Now;
+        permit.EndByDevice(now);
+        await db.SaveChangesAsync(token);
+        return Status(permit,now);
+    }
+
     public async Task<UsagePermit?> IssueAsync(Guid family, Guid child, Guid device, Guid request, int requested, CancellationToken token)
     {
         if (requested <= 0 || request == Guid.Empty || device == Guid.Empty) return null;

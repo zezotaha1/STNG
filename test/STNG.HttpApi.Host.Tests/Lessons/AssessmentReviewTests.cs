@@ -307,13 +307,38 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(29,await Balance());
         Assert.Equal(HttpStatusCode.Conflict,(await api.SendAsync(owner,HttpMethod.Post,wallet + "/adjustments",
             new { requestId = Guid.NewGuid(), minutes = -30, reason = "Reserved funds excluded" })).StatusCode);
-        host.Clock.Advance(TimeSpan.FromMinutes(3));
+        using var secondKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondDevice = await PairAsync(secondKey);
+        var targetId = permit.GetProperty("id").GetGuid();
+        var parentUsage = $"/api/families/{family.Id}/children/{child.Id}/usage/permits";
+        var parentStop = $"{parentUsage}/{targetId}/request-termination";
+        var childPermit = $"/api/child/usage/permits/{targetId}";
+        Assert.Equal(targetId,(await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,parentUsage + "/current"))).GetProperty("permitId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Post,parentStop)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await api.SendAsync(member,HttpMethod.Post,
+            $"/api/families/{second.Id}/children/{child.Id}/usage/permits/{targetId}/request-termination")).StatusCode);
+        var requested = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentStop));
+        Assert.Equal("terminationRequested",requested.GetProperty("state").GetString());
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        var repeated = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentStop));
+        Assert.Equal(requested.GetProperty("terminationRequestedAt").GetDateTime(),repeated.GetProperty("terminationRequestedAt").GetDateTime());
+        Assert.Equal(HttpStatusCode.Conflict,(await SendDevice(HttpMethod.Post,"/api/child/usage/permits",
+            new { requestId = Guid.NewGuid(), minutes = 1 },secondDevice.Id,secondDevice.Access,secondKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await SendDevice(HttpMethod.Post,childPermit + "/end",null,
+            secondDevice.Id,secondDevice.Access,secondKey)).StatusCode);
+        Assert.Equal(29,await Balance());
+        Assert.Equal("terminationRequested",(await SuccessAsync(await ChildRequest(HttpMethod.Get,childPermit))).GetProperty("state").GetString());
+        var ended = await SuccessAsync(await ChildRequest(HttpMethod.Post,childPermit + "/end"));
+        Assert.Equal("endedByDevice",ended.GetProperty("state").GetString());
+        var repeatedEnd = await SuccessAsync(await ChildRequest(HttpMethod.Post,childPermit + "/end"));
+        Assert.Equal(ended.GetProperty("endedByDeviceAt").GetDateTime(),repeatedEnd.GetProperty("endedByDeviceAt").GetDateTime());
+        Assert.Equal(HttpStatusCode.NoContent,(await api.SendAsync(owner,HttpMethod.Get,parentUsage + "/current")).StatusCode);
+        Assert.Equal(29,await Balance());
+        host.Clock.Advance(TimeSpan.FromMinutes(2));
         schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
         {
             ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now, End = host.Clock.Now.AddHours(1), MaximumPermitMinutes = 5
         });
-        using var secondKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var secondDevice = await PairAsync(secondKey);
         const string permitRoute = "/api/child/usage/permits";
         async Task<HttpRequestMessage> PreparePermit(Guid session, string token, ECDsa signer)
         {
@@ -387,6 +412,18 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
         Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(owner, HttpMethod.Post, Route(family.Id) + "/corrections", correction)).StatusCode);
         var settlementPath = $"/api/families/{family.Id}/children/{child.Id}/usage/permits/{permitId}/settlement";
         var status = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,settlementPath));
+        Assert.Equal("endedByDevice",status.GetProperty("usage").GetProperty("state").GetString());
+        var staleStop = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Post,parentStop));
+        Assert.Equal("endedByDevice",staleStop.GetProperty("state").GetString());
+        var currentPermit = await SuccessAsync(await api.SendAsync(owner,HttpMethod.Get,parentUsage + "/current"));
+        Assert.Equal(otherPermitId,currentPermit.GetProperty("permitId").GetGuid());
+        Assert.Equal("active",currentPermit.GetProperty("state").GetString());
+        var winner = claims[0].IsSuccessStatusCode ? (Id: pairingId, Access: access) : secondDevice;
+        var voluntary = await SuccessAsync(await SendDevice(HttpMethod.Post,$"/api/child/usage/permits/{otherPermitId}/end",
+            null,winner.Id,winner.Access,claims[0].IsSuccessStatusCode ? key : secondKey));
+        Assert.Equal("endedByDevice",voluntary.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null,voluntary.GetProperty("terminationRequestedAt").ValueKind);
+        Assert.Equal(26,await Balance());
         Assert.Equal(1,status.GetProperty("submittedMinutes").GetInt32());
         Assert.Equal(1,status.GetProperty("confirmedMinutes").GetInt32());
         Assert.Equal(HttpStatusCode.Forbidden,(await api.SendAsync(member,HttpMethod.Get,settlementPath)).StatusCode);
