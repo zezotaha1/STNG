@@ -48,12 +48,19 @@ public class FamilyJoinMigrationTests
             await using var db = new STNGDbContext(new DbContextOptionsBuilder<STNGDbContext>().UseSqlServer(connection).Options);
             var migrator = db.GetService<IMigrator>();
             var migrations = db.GetService<IMigrationsAssembly>();
-            var designer = migrations.CreateMigration(migrations.Migrations[Feature], db.Database.ProviderName!);
+            var latest = db.Database.GetMigrations().Last();
+            var designer = migrations.CreateMigration(migrations.Migrations[latest], db.Database.ProviderName!);
             var designerModel = db.GetService<IModelRuntimeInitializer>().Initialize(designer.TargetModel, designTime: true);
             db.GetService<IMigrationsModelDiffer>().HasDifferences(designerModel.GetRelationalModel(),
                 db.GetService<IDesignTimeModel>().Model.GetRelationalModel()).ShouldBeFalse();
-            _output.WriteLine("Full migration Designer target model exactly matches the current relational model.");
-            (await db.Database.GetAppliedMigrationsAsync()).Last().ShouldBe(Feature);
+            _output.WriteLine("Latest migration designer target model exactly matches the current relational model.");
+            (await db.Database.GetAppliedMigrationsAsync()).Last().ShouldBe(latest);
+            // Seed through the current file mapping before rolling back its newer columns.
+            var api = new FamilyJoinTestClient(host);
+            var owner = await api.Core.ParentAsync();
+            var fileId = Guid.NewGuid();
+            await host.InUnitAsync(async sp => await sp.GetRequiredService<IRepository<FileAsset, Guid>>().InsertAsync(new FileAsset(
+                fileId, null, "migration-marker.txt", $"migration/{fileId:N}", "default", "text/plain", ".txt", 1, owner.UserId, owner.UserId)));
             await migrator.MigrateAsync(Develop);
             (await db.Database.GetAppliedMigrationsAsync()).Last().ShouldBe(Develop);
             await db.Database.OpenConnectionAsync();
@@ -61,14 +68,11 @@ public class FamilyJoinMigrationTests
             (await ScalarAsync<int>(sql, "SELECT COUNT(*) FROM sys.tables WHERE name IN ('AppFamilyJoinCredentials','AppFamilyJoinRequests')")).ShouldBe(0);
             var baselineSchema = await SchemaAsync(sql);
 
-            var api = new FamilyJoinTestClient(host);
-            var owner = await api.Core.ParentAsync(); var applicant = await api.Core.ParentAsync();
+            var applicant = await api.Core.ParentAsync();
             var family = await api.Core.CreateAsync(owner);
-            var fileId = Guid.NewGuid();
-            await host.InUnitAsync(async sp => await sp.GetRequiredService<IRepository<FileAsset, Guid>>().InsertAsync(new FileAsset(
-                fileId, null, "migration-marker.txt", $"migration/{fileId:N}", "default", "text/plain", ".txt", 1, owner.UserId, owner.UserId)));
+            (await ScalarAsync<int>(sql, $"SELECT COUNT(*) FROM AppFileAssets WHERE Id='{fileId:D}'")).ShouldBe(1);
             var baselineData = await DataAsync(sql, family.Id, fileId);
-            _output.WriteLine("Develop schema accepts existing Parent registration, Family creation and FileAsset persistence.");
+            _output.WriteLine("Historical schema accepts parent registration and family creation and retains the seeded file.");
 
             var up = migrator.GenerateScript(Develop, Feature, MigrationsSqlGenerationOptions.Idempotent);
             var down = migrator.GenerateScript(Feature, Develop);
