@@ -295,6 +295,29 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             Assert.False(request.IsCurrent(assignment));
             Assert.Equal(0,assignment.SpendableRewardMinutes(host.Clock.Now));
         });
+        const string settingsRoute = "/api/child/usage/settings";
+        Assert.Equal(HttpStatusCode.Unauthorized,(await host.Client.GetAsync(settingsRoute)).StatusCode);
+        using var withoutProof = new HttpRequestMessage(HttpMethod.Get,settingsRoute);
+        withoutProof.Headers.Authorization = new AuthenticationHeaderValue("Bearer",access);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await host.Client.SendAsync(withoutProof)).StatusCode);
+        schedule.CurrentValue.Policies.Add(new STNG.Wallet.FamilyTimePolicy
+        {
+            FamilyId = second.Id, EffectiveFrom = host.Clock.Now.Date.AddDays(-1), TimeZoneId = "UTC",
+            DailyBaseMinutes = 87, RewardRolloverDays = 1
+        });
+        schedule.CurrentValue.UsageWindows.Add(new STNG.Wallet.ChildUsageWindow
+        {
+            ChildId = Guid.NewGuid(), FamilyId = family.Id, Start = host.Clock.Now.AddMinutes(-1),
+            End = host.Clock.Now.AddMinutes(10), MaximumPermitMinutes = 43
+        });
+        schedule.CurrentValue.Policies.Add(new STNG.Wallet.FamilyTimePolicy
+        {
+            FamilyId = family.Id, EffectiveFrom = host.Clock.Now.Date.AddDays(7), TimeZoneId = "UTC",
+            DailyBaseMinutes = 55, RewardRolloverDays = 1
+        });
+        var missingSettings = await SuccessAsync(await ChildRequest(HttpMethod.Get,settingsRoute));
+        Assert.Equal(JsonValueKind.Null,missingSettings.GetProperty("day").ValueKind);
+        Assert.Equal(JsonValueKind.Null,missingSettings.GetProperty("window").ValueKind);
         schedule.CurrentValue.Policies.Add(new STNG.Wallet.FamilyTimePolicy
         {
             FamilyId = family.Id, EffectiveFrom = host.Clock.Now.Date.AddDays(-1), TimeZoneId = "UTC",
@@ -305,6 +328,10 @@ public class AssessmentReviewTests(AssessmentGradingFixture host)
             ChildId = child.Id, FamilyId = family.Id, Start = host.Clock.Now.AddMinutes(-1),
             End = host.Clock.Now.AddMinutes(3), MaximumPermitMinutes = 8
         });
+        var settings = await SuccessAsync(await ChildRequest(HttpMethod.Get,settingsRoute));
+        Assert.Equal(10,settings.GetProperty("day").GetProperty("dailyBaseMinutes").GetInt32());
+        Assert.Equal(8,settings.GetProperty("window").GetProperty("maximumPermitMinutes").GetInt32());
+        Assert.Equal(host.Clock.Now.AddMinutes(3),settings.GetProperty("window").GetProperty("endUtc").GetDateTime());
         Assert.NotEqual(JsonValueKind.Null,(await Devices())[0].GetProperty("lastConnection").ValueKind);
         var permitRequest = new { requestId = Guid.NewGuid(), minutes = 12 };
         var permit = await SuccessAsync(await ChildRequest(HttpMethod.Post,"/api/child/usage/permits",permitRequest));

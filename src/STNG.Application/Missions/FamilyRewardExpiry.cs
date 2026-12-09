@@ -30,7 +30,7 @@ public class FamilyRewardExpiry(IOptionsMonitor<RewardExpiryOptions> options) : 
         options.CurrentValue.UsageWindows.SingleOrDefault(w => w.FamilyId == family && w.ChildId == child &&
             w.Start <= DateTime.SpecifyKind(instant, DateTimeKind.Utc) && DateTime.SpecifyKind(instant, DateTimeKind.Utc) < w.End);
 
-    public STNG.Wallet.FamilyDay? Current(Guid family, DateTime instant) => options.CurrentValue.Policies.Any(p => p.FamilyId == family)
+    public STNG.Wallet.FamilyDay? Current(Guid family, DateTime instant) => options.CurrentValue.Policies.Any(p => p.FamilyId == family && p.EffectiveFrom <= DateTime.SpecifyKind(instant,DateTimeKind.Utc))
         ? STNG.Wallet.FamilyDay.Resolve(options.CurrentValue.Policies,family,instant) : null;
 
     public Task<DateTime> OriginalExpiryAsync(Guid familyId, DateTime earnedAt)
