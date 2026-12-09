@@ -75,7 +75,7 @@ public class ChildEnrollmentManager : DomainService
 
     [UnitOfWork(true)]
     public virtual async Task<(ChildProfile Child, ChildDevice Device)> ExchangeAsync(Guid requestId, byte[] signature,
-        CancellationToken token)
+        CancellationToken token, string? platform = null)
     {
         var request = await _requests.GetAsync(requestId, cancellationToken: token);
         var device = await _devices.FindAsync(d => d.PairingRequestId == requestId, cancellationToken: token)
@@ -86,7 +86,7 @@ public class ChildEnrollmentManager : DomainService
             throw new BusinessException("STNG:ChildPairingDenied");
         var now = Clock.Now;
         request.Consume(signature, now);
-        device.Activate(request, now);
+        device.Activate(request, now, platform);
         await _requests.UpdateAsync(request, cancellationToken: token);
         await _devices.UpdateAsync(device, autoSave: true, cancellationToken: token);
         return (child, device);
