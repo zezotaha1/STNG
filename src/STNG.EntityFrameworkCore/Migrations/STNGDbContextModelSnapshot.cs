@@ -1438,6 +1438,99 @@ namespace STNG.Migrations
                     b.ToTable("AppParents", (string)null);
                 });
 
+            modelBuilder.Entity("STNG.Wallet.PermitReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AllocationOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("LotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PermitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PermitId", "LotId")
+                        .IsUnique();
+
+                    b.ToTable("AppPermitReservations", (string)null);
+                });
+
+            modelBuilder.Entity("STNG.Wallet.UsagePermit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("EndsAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ProvisionalAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ReconcileAfter")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RequestedMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SettledMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("SubmittedMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("SubmittedReportId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildId")
+                        .IsUnique()
+                        .HasFilter("[Active] = 1");
+
+                    b.HasIndex("ChildId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("AppUsagePermits", (string)null);
+                });
+
             modelBuilder.Entity("STNG.Wallet.WalletEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1479,6 +1572,9 @@ namespace STNG.Migrations
 
                     b.Property<int>("Source")
                         .HasColumnType("int");
+
+                    b.Property<Guid?>("UsagePermitId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
 
@@ -3723,6 +3819,24 @@ namespace STNG.Migrations
                         .WithOne()
                         .HasForeignKey("STNG.Parents.Parent", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Wallet.PermitReservation", b =>
+                {
+                    b.HasOne("STNG.Wallet.UsagePermit", null)
+                        .WithMany()
+                        .HasForeignKey("PermitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("STNG.Wallet.UsagePermit", b =>
+                {
+                    b.HasOne("STNG.Children.ChildProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

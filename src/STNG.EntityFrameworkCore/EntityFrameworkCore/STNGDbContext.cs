@@ -40,6 +40,8 @@ public partial class STNGDbContext :
 
     public DbSet<STNG.Lessons.SelfStudyAccess> SelfStudyAccess => Set<STNG.Lessons.SelfStudyAccess>();
     public DbSet<STNG.Missions.ChildMissionAssignment> MissionAssignments => Set<STNG.Missions.ChildMissionAssignment>();
+    public DbSet<STNG.Wallet.UsagePermit> UsagePermits => Set<STNG.Wallet.UsagePermit>();
+    public DbSet<STNG.Wallet.PermitReservation> PermitReservations => Set<STNG.Wallet.PermitReservation>();
     public DbSet<STNG.Wallet.WalletEntry> WalletEntries => Set<STNG.Wallet.WalletEntry>();
     public DbSet<STNG.Missions.MissionRewardRequest> MissionRewardRequests => Set<STNG.Missions.MissionRewardRequest>();
     public DbSet<STNG.Assessments.LessonAttempt> LessonAttempts => Set<STNG.Assessments.LessonAttempt>();
@@ -97,6 +99,21 @@ public partial class STNGDbContext :
         builder.ConfigureBlobStoring();
         builder.ApplyConfiguration(new SelfStudyAccessConfiguration());
         builder.ConfigureMissions();
+        builder.Entity<STNG.Wallet.UsagePermit>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "UsagePermits", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.HasOne<STNG.Children.ChildProfile>().WithMany().HasForeignKey(x => x.ChildId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.ChildId).IsUnique().HasFilter("[Active] = 1");
+            b.HasIndex(x => new { x.ChildId, x.RequestId }).IsUnique();
+        });
+        builder.Entity<STNG.Wallet.PermitReservation>(b =>
+        {
+            b.ToTable(STNGConsts.DbTablePrefix + "PermitReservations", STNGConsts.DbSchema);
+            b.ConfigureByConvention();
+            b.HasOne<STNG.Wallet.UsagePermit>().WithMany().HasForeignKey(x => x.PermitId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.PermitId, x.LotId }).IsUnique();
+        });
         builder.Entity<STNG.Wallet.WalletEntry>(b =>
         {
             b.ToTable(STNGConsts.DbTablePrefix + "WalletEntries", STNGConsts.DbSchema);

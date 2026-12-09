@@ -15,6 +15,7 @@ public sealed class FamilyTimePolicy
 
 public interface IFamilyDaySchedule
 {
+    ChildUsageWindow? UsageWindow(Guid family, Guid child, DateTime instant);
     FamilyDay? Current(Guid family, DateTime instant);
 }
 

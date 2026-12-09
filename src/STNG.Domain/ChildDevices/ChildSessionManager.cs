@@ -14,6 +14,8 @@ using Volo.Abp.Uow;
 
 namespace STNG.ChildDevices;
 
+public sealed record AuthenticatedChild(Guid Id, Guid FamilyId, string DisplayName);
+
 public class ChildSessionManager(
     IRepository<ChildDeviceSession, Guid> sessions,
     IRepository<ChildDevice, Guid> devices,
@@ -48,7 +50,7 @@ public class ChildSessionManager(
         }
     }
 
-    public virtual async Task<(ChildProfile Child, ChildDeviceSession Session)> RequireActiveAsync(
+    public virtual async Task<(AuthenticatedChild Child, ChildDeviceSession Session)> RequireActiveAsync(
         Guid sessionId, Guid subject, string authorizationId, CancellationToken token)
     {
         var now = Clock.Now;
@@ -60,7 +62,7 @@ public class ChildSessionManager(
                     where s.Id == sessionId && s.AuthorizationId == authorizationId && s.RevokedAt == null &&
                         s.ExpiresAt > now && s.InactivityExpiresAt > now && d.State == ChildDeviceState.Active &&
                         c.Status == ChildStatus.Active && f.Status == FamilyStatus.Active && u.Id == subject && u.IsActive
-                    select new { Child = c, Session = s };
+                    select new { Child = new AuthenticatedChild(c.Id, c.FamilyId, c.DisplayName), Session = s };
         var current = await AsyncExecuter.SingleOrDefaultAsync(query, token)
             ?? throw new BusinessException("STNG:ChildPairingDenied");
         var authorization = await authorizations.FindByIdAsync(authorizationId, token);
@@ -70,7 +72,7 @@ public class ChildSessionManager(
     }
 
     [UnitOfWork(true)]
-    public virtual async Task<(ChildProfile Child, ChildDeviceSession Session)> AuthenticateProofAsync(Guid sessionId,
+    public virtual async Task<(AuthenticatedChild Child, ChildDeviceSession Session)> AuthenticateProofAsync(Guid sessionId,
         Guid subject, string authorizationId, string operation, string credential, string? proof, CancellationToken token)
     {
         var current = await RequireActiveAsync(sessionId, subject, authorizationId, token);
