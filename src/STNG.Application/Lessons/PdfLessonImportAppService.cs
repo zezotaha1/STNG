@@ -64,5 +64,5 @@ public class PdfLessonImportAppService(PdfImportAccess access,IRepository<PdfLes
         return Map(import);
     }
     private static PdfImportDto Map(PdfLessonImport i) => new(i.Id,i.Version,
-        i.Sections?.Select(s => new PdfSectionDto(s.Title,s.Content,s.FirstPage,s.LastPage)).ToList(),i.DraftIds);
+        i.Sections?.Select(s => new PdfSectionDto(s.Title,s.Content,s.FirstPage,s.LastPage)).ToList(),i.DraftIds,i.GetExtractionFailure());
 }

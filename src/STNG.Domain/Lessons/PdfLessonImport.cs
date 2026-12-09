@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using Volo.Abp.Data;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,9 +11,11 @@ using Volo.Abp.Domain.Entities.Auditing;
 namespace STNG.Lessons;
 
 public record PdfLessonSection(string Title, string Content, int FirstPage, int LastPage);
+public record PdfTextPage(int Number, string Text);
+
 public interface IPdfLessonDraftProvider
 {
-    Task<IReadOnlyList<PdfLessonSection>> ProposeAsync(Stream pdf, int? requestedCount, CancellationToken token);
+    Task<IReadOnlyList<PdfLessonSection>> ProposeAsync(IReadOnlyList<PdfTextPage> pages, int? requestedCount, CancellationToken token);
 }
 
 // The import owns one reviewed split of a pinned PDF. Lessons remain separate aggregate roots.
@@ -41,8 +43,18 @@ public class PdfLessonImport : AuditedAggregateRoot<Guid>
         RequestId = requestId;
         RequestedCount = count;
     }
+    public string? GetExtractionFailure() => this.GetProperty<string>("ExtractionFailure");
+
+    public void RejectExtraction(string reason)
+    {
+        if (Sections != null || GetExtractionFailure() != null) return;
+        this.SetProperty("ExtractionFailure",reason);
+        Version++;
+    }
+
     public void Receive(IReadOnlyList<PdfLessonSection> sections)
     {
+        if (GetExtractionFailure() != null) throw new BusinessException("STNG:InvalidPdfImport");
         if (Sections != null) return;
         SetSections(sections);
     }

@@ -20,4 +20,6 @@ The integration worktree starts at Library commit 5b3d7bf. It includes PDF draft
 
 Four isolated SQL Server HTTP tests passed on the combined code (PdfDraftTests, QuestionSuggestionTests, AssessmentReviewTests and LessonAuthoringApiTests). Three focused domain tests passed for PDF proposals, question generation and lesson publication. EF reported no pending model changes. An isolated upgrade retained a legacy lesson and installed the PDF, question and Tutor tables alongside content-only study records.
 
-Provider behavior was exercised with test doubles. Real PDF extraction, production provider and privacy decisions, Tutor retention cleanup and operational limits remain release dependencies for live AI. Physical Flutter offline behavior, report trust, the final reconciliation grace duration and R-15 remain deferred.
+Provider behavior was exercised with test doubles. Production provider and privacy decisions, Tutor retention cleanup and operational limits remain release dependencies for live AI. Physical Flutter offline behavior, report trust, the final reconciliation grace duration and R-15 remain deferred.
+
+The PDF extraction checkpoint exercises numbered English and Arabic text pages through the hosted import worker with a test provider. A rejected extraction is recorded in the existing import extra properties and needs no schema migration. See the [PDF import contract](pdf-lesson-drafting.md) for coverage and unsupported files.
