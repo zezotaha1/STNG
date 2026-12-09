@@ -1270,6 +1270,10 @@ namespace STNG.Migrations
                     b.Property<int>("Condition")
                         .HasColumnType("int");
 
+                    b.Property<Guid>("CreationRequestId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("MissionRevisionId");
+
                     b.Property<DateTime>("CreationTime")
                         .HasColumnType("datetime2")
                         .HasColumnName("CreationTime");
@@ -1289,10 +1293,11 @@ namespace STNG.Migrations
                     b.Property<int>("FixedRewardMinutes")
                         .HasColumnType("int");
 
-                    b.Property<Guid?>("LessonRevisionId")
-                        .HasColumnType("uniqueidentifier");
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
 
-                    b.Property<Guid>("MissionRevisionId")
+                    b.Property<Guid?>("LessonRevisionId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("PassingPercentage")
@@ -1313,6 +1318,10 @@ namespace STNG.Migrations
                     b.Property<int>("State")
                         .HasColumnType("int");
 
+                    b.Property<string>("Title")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<int>("UsedRewardMinutes")
                         .HasColumnType("int");
 
@@ -1322,7 +1331,7 @@ namespace STNG.Migrations
 
                     b.HasIndex("LessonRevisionId");
 
-                    b.HasIndex("FamilyId", "ChildId", "MissionRevisionId")
+                    b.HasIndex("FamilyId", "ChildId", "CreationRequestId")
                         .IsUnique();
 
                     b.ToTable("AppMissionAssignments", (string)null);

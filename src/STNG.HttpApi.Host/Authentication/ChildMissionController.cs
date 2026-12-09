@@ -90,7 +90,7 @@ public class ChildMissionController(ChildSessionManager manager, IRepository<Chi
         var child = current.Value.Child;
         var query = await assignments.GetQueryableAsync();
         return Ok(await query.Where(a => a.ChildId == child.Id && a.FamilyId == child.FamilyId).OrderBy(a => a.Id)
-            .Skip(page.SkipCount).Take(page.MaxResultCount).Select(a => new { a.Id,a.Condition,a.LessonRevisionId,
+            .Skip(page.SkipCount).Take(page.MaxResultCount).Select(a => new { a.Id,a.Title,a.Instructions,a.Condition,a.LessonRevisionId,
                 a.PassingPercentage,a.State,a.CompletionVersion }).ToListAsync(token));
     }
 

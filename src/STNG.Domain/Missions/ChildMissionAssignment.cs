@@ -14,7 +14,11 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
 {
     public Guid FamilyId { get; private set; }
     public Guid ChildId { get; private set; }
-    public Guid MissionRevisionId { get; private set; }
+    public Guid CreationRequestId { get; private set; }
+    public const int MaxTitleLength = 200;
+    public const int MaxInstructionsLength = 2000;
+    public string? Title { get; private set; }
+    public string? Instructions { get; private set; }
     public MissionCondition Condition { get; private set; }
     public Guid? LessonRevisionId { get; private set; }
     public int FixedRewardMinutes { get; private set; }
@@ -27,24 +31,36 @@ public sealed class ChildMissionAssignment : CreationAuditedAggregateRoot<Guid>
     public AssignmentState State { get; private set; }
     public int CompletionVersion { get; private set; }
 
+    public static bool IsValidContent(MissionCondition condition, string? title, string? instructions)
+    {
+        if (condition == MissionCondition.ChildDeclaration && (title == null || instructions == null)) return false;
+        return (title == null || title.Trim().Length is > 0 and <= MaxTitleLength)
+            && (instructions == null || instructions.Trim().Length is > 0 and <= MaxInstructionsLength);
+    }
+
     private ChildMissionAssignment() { }
 
-    public ChildMissionAssignment(Guid id, Guid familyId, Guid childId, Guid missionRevisionId,
-        MissionCondition condition, Guid? lessonRevisionId, decimal? passingPercentage = null, int fixedRewardMinutes = 0, bool requiresParentRewardApproval = false) : base(id)
+    public ChildMissionAssignment(Guid id, Guid familyId, Guid childId, Guid creationRequestId,
+        MissionCondition condition, Guid? lessonRevisionId, decimal? passingPercentage = null, int fixedRewardMinutes = 0, bool requiresParentRewardApproval = false,
+        string? title = null, string? instructions = null) : base(id)
     {
-        if (familyId == Guid.Empty || childId == Guid.Empty || missionRevisionId == Guid.Empty ||
+        if (familyId == Guid.Empty || childId == Guid.Empty || creationRequestId == Guid.Empty ||
             !Enum.IsDefined(condition) || lessonRevisionId == Guid.Empty ||
             (condition == MissionCondition.PassingAssessment) != lessonRevisionId.HasValue)
             throw new BusinessException("STNG.Missions:InvalidAssignment");
         if (passingPercentage is < 0 or > 100 || passingPercentage.HasValue != lessonRevisionId.HasValue)
             throw new BusinessException("STNG.Missions:InvalidThreshold");
         if (fixedRewardMinutes < 0) throw new BusinessException("STNG.Missions:InvalidReward");
+        Title = title?.Trim();
+        Instructions = instructions?.Trim();
+        if (!IsValidContent(condition,Title,Instructions))
+            throw new BusinessException("STNG.Missions:InvalidContent");
         FixedRewardMinutes = fixedRewardMinutes;
         RequiresParentRewardApproval = requiresParentRewardApproval;
         PassingPercentage = passingPercentage;
         FamilyId = familyId;
         ChildId = childId;
-        MissionRevisionId = missionRevisionId;
+        CreationRequestId = creationRequestId;
         Condition = condition;
         LessonRevisionId = lessonRevisionId;
     }
